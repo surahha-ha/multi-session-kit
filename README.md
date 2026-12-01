@@ -1,0 +1,160 @@
+# multi-session-kit — Claude Code 세션을 역할별로 나눠 쓰는 구조
+
+Claude Code 창(세션) 하나로 모든 일을 하던 방식을 역할별 여러 창으로 바꾼 기록입니다.
+역할은 통합 세션 1개 · 작업 세션 N개 · 기획 세션입니다.
+
+이 저장소는 그 구조를 그대로 옮겨 쓸 수 있게 스킬 · 스크립트 · 설정 조각을 모았습니다.
+Claude 에게 「`SESSION-KIT.md` 대로 환경 구성해 줘」라고 하면 같은 구조가 만들어집니다. 쓸지 말지는 읽는 분이 정합니다.
+
+## 어떤 문제가 있었나요?
+
+FE 레포와 BE 레포를 함께 고치는 서비스였습니다. 처음에는 FE 폴더에서 연 창 하나가 두 레포를 오가며 모든 일을 했습니다.
+
+창 하나가 길어지면 비용이 빠르게 늘었습니다. 실측에서 비용 대부분은 커진 대화를 매 턴 다시 보내는 데 들었고, 서브에이전트 비용은 작았습니다.
+
+창을 여러 개 열자 다른 문제가 생겼습니다. 두 창이 같은 메모리 파일을 고쳤고, 한 폴더에 서로 다른 일의 변경이 섞였습니다.
+
+## 무엇을 바꿨나요?
+
+창마다 역할을 하나씩 줬습니다. 일 하나는 「트랙」이라는 칸에 담고, 트랙마다 폴더와 기록 파일을 따로 줬습니다.
+
+| 역할 | 여는 자리 | 하는 일 | 하지 않는 일 |
+| - | - | - | - |
+| 사용자 | - | 트랙 개설 · 결정 · 병합을 결재한다 | - |
+| 통합 세션(1개) | FE 원본 폴더 | 현황 보기 · 트랙 열기와 닫기 · 공유 메모리 쓰기 | 코드 본문 읽기 · 코드 고치기 |
+| 작업 세션(N개) | 트랙의 워크트리 짝 | 트랙 하나의 코드 고치기 · 진행 파일 쓰기 | 공유 메모리 쓰기 · 다른 트랙 파일 고치기 |
+| 기획 세션 | `plan-` 워크트리 | 요구사항(R)과 결정(D)을 기획 문서에 쓰기 | 코드 고치기 |
+
+통합 세션은 관제탑과 비슷합니다. 비행기(작업 세션)를 직접 몰지 않고, 어느 활주로가 비었는지 보고 이착륙을 허가합니다.
+
+## 트랙은 무엇인가요?
+
+트랙은 일 하나를 담는 칸입니다. 트랙마다 워크트리 짝 하나와 진행 파일 하나가 붙습니다.
+
+워크트리는 같은 git 레포를 다른 폴더에 하나 더 꺼내 둔 것입니다(`git worktree`). 폴더마다 다른 브랜치를 쓸 수 있어서, 두 일이 서로의 파일을 건드리지 않습니다.
+
+「짝」은 FE 와 BE 에 같은 끝 이름으로 만든 워크트리 두 개입니다. 예를 들어 `myapp-web-login` 과 `myapp-api-login` 은 `login` 트랙의 짝입니다.
+
+진행 파일은 트랙의 목표 · 완료 기준 · 태스크 표를 담은 마크다운 파일입니다. 표의 `상태` 칸을 보면 누구든 그 일이 어디까지 왔는지 압니다.
+
+## 하루 흐름은 어떻게 되나요?
+
+```
+사용자 ──결재──▶ 통합 세션 (FE 원본 폴더)
+                  │  「세션 현황」 → pair-status.mjs 1회
+                  ├── 트랙 개설 ──────▶ 작업 세션 (myapp-web-login + myapp-api-login)
+                  ├── 기획 트랙 개설 ──▶ 기획 세션 (myapp-api-plan-search)
+                  ◀── 진행 파일 표 ─────┘ (작업 세션은 자기 진행 파일에만 기록)
+```
+
+1. 사용자가 FE 원본 폴더에서 통합 세션을 열고 「세션 현황」이라고 말합니다.
+2. 통합 세션이 현황판 스크립트를 한 번 돌리고, 손볼 행만 표로 보여 줍니다.
+3. 커밋이 남는 일이 들어오면, 통합 세션이 트랙으로 열지 제안합니다. 사용자는 예 · 아니오만 답합니다.
+4. 트랙을 열면 작업 세션이 워크트리 짝에서 일하고, 진행 파일에 상태를 적습니다.
+5. 요구사항이 덜 정해졌으면 기획 트랙을 먼저 엽니다. 결정이 다 나면 개발 트랙을 엽니다.
+6. 트랙이 끝나면 통합 세션이 완료 기준과 요구사항을 대조하고 트랙을 닫습니다.
+
+## 현황판은 무엇을 보여 주나요?
+
+`pair-status.mjs` 는 두 레포의 워크트리를 끝 이름으로 짝 지어 한 줄씩 보여 줍니다. git 을 읽기만 하고 fetch 는 하지 않습니다.
+
+아래는 실제 출력 함수에 가짜 상태를 넣어 찍은 예입니다.
+
+```
+pair status | ahead/behind = vs LOCAL upstream ref (no fetch) | side = branch mod/untracked +ahead/-behind last-commit
+rows 4: ok 0, flagged 4 | worktrees web 3, api 4
+(root) same=Y DIRTY:web
+  web: develop 0/1 +0/-0 2026-11-30
+  api: develop 0/0 +0/-0 2026-11-30
+cart same=N MISMATCH,UNPUSHED
+  web: feat/cart 0/0 +2/-0 2026-11-30
+  api: feat/cart-api 0/0 no-up 2026-11-30
+login same=Y DIRTY:web,UNPUSHED:web
+  web: feat/login 3/0 +1/-0 2026-11-30
+    progress: login.progress.md done 2/4, doing 1, blocked 0, waiting 1, decide 0
+  api: feat/login 0/0 +0/-0 2026-11-30
+plan-search same=- DIRTY:api,UNPUSHED:api,BLOCKED:api,DECIDE:api
+  web: -
+  api: docs/plan-search 0/2 no-up 2026-11-30
+    progress: search.progress.md done 1/2, doing 0, blocked 1, waiting 0, decide 1
+```
+
+`cart` 줄은 짝의 브랜치 이름이 달라서 `MISMATCH` 가 붙었습니다. `plan-search` 줄은 사용자 답을 기다리는 결정이 있어서 `DECIDE` 가 붙었고, 통합 세션은 이 트랙을 맨 먼저 보고합니다.
+
+플래그의 전체 뜻은 [control-session 스킬](skills/control-session/SKILL.md) 「플래그 코드」 표에 있습니다.
+
+## 바꾸기 전과 후
+
+| 항목 | 전 | 후 |
+| - | - | - |
+| 두 레포 상태 확인 | 세션마다 git 명령 약 22회 | 스크립트 1회 |
+| 공유 메모리 | 여러 창이 함께 고친다 | 통합 세션만 고친다 |
+| 일의 경계 | 한 폴더에 여러 일이 섞인다 | 트랙마다 워크트리 짝 |
+| 진행 상태 | 대화 기록 안에 있다 | 진행 파일 표에 있다 |
+| 결정 대기 | 대화 속에 묻힌다 | `DECIDE` 플래그로 맨 위에 보인다 |
+| 코드 본문 읽기 | 메인 창이 직접 읽는다 | 통합 세션은 서브에이전트에 맡긴다 |
+
+## 설치 개요
+
+1. 전제를 확인한다: Claude Code · git · Node.js. 선택: herdr · graft.
+2. FE 레포 · BE 레포 이름과 작업공간 폴더를 정한다.
+3. 스킬 두 개를 `~/.claude/skills/` 에 복사한다.
+4. `session-kit.config.json` 에 이름과 폴더를 적는다.
+5. 두 원본 폴더의 `CLAUDE.local.md` 에 트랙 제안 절을 넣는다.
+6. (선택) 이어받기 명령 분기 · graft 대책 · 시험 중 훅을 넣는다.
+7. FE 원본 폴더에서 「세션 현황」이라고 말해 확인한다.
+
+자세한 단계와 되돌리는 방법은 [INSTALL.md](INSTALL.md) 에 있습니다. [SESSION-KIT.md](SESSION-KIT.md) 는 이 README · 설치 절차 · 모든 파일 본문을 한 파일에 모은 판입니다.
+
+## 무엇이 필요한가요?
+
+| 도구 | 필수 | 쓰는 곳 |
+| - | - | - |
+| Claude Code | 예 | 모든 세션 |
+| git | 예 | 워크트리 · 현황판 |
+| Node.js | 예 | `pair-status.mjs` · 훅. 검증은 v24 에서 했다 |
+| herdr | 아니오 | 작업 세션 창을 자동으로 연다. 없으면 `cd <워크트리> && claude` 한 줄을 받는다 |
+| graft | 아니오 | 코드 색인 도구. 쓰면 워크트리마다 stamp 를 복사한다 |
+
+herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 나눠 띄우는 도구입니다. 없어도 모든 절차가 돌아가고, 창을 사람이 직접 엽니다.
+
+## 파일 지도
+
+| 경로 | 내용 |
+| - | - |
+| `README.md` | 이 소개 |
+| `INSTALL.md` | 설치 · 확인 · 되돌리기 절차 |
+| `SESSION-KIT.md` | 단일 파일판. `scripts/build-bundle.mjs` 가 만든다 |
+| `skills/control-session/SKILL.md` | 통합 세션 절차 |
+| `skills/control-session/pair-status.mjs` | 현황판 스크립트 |
+| `skills/control-session/pair-status.test.mjs` | 현황판 테스트 |
+| `skills/control-session/session-kit.config.example.json` | 설정 예시 |
+| `skills/work-session/SKILL.md` | 작업 세션 · 기획 트랙 절차 |
+| `skills/work-session/PROGRESS_TEMPLATE.md` | 진행 파일 틀 |
+| `skills/work-session/PLAN_TEMPLATE.md` | 기획 문서 틀 |
+| `snippets/CLAUDE.local.track-proposal.md` | 원본 폴더 `CLAUDE.local.md` 에 넣는 트랙 제안 절 |
+| `snippets/handoff-worktree-branch.md` | 이어받기 명령에 넣는 워크트리 분기 절 |
+| `snippets/settings.local.hooks.json` | 시험 중 훅 배선 예시 |
+| `hooks/sibling-read-nudge.cjs` | 시험 중 훅: 통합 세션이 BE 소스를 읽기 시작하면 위임을 한 번 알린다 |
+| `hooks/sibling-read-nudge.test.cjs` | 훅 테스트 |
+| `scripts/build-bundle.mjs` | `SESSION-KIT.md` 를 다시 만든다 |
+
+## 포함하지 않은 것
+
+이 구조를 쓰던 환경에는 다른 개인 설정도 있었습니다. 세션 관리에 꼭 필요한 줄만 스킬 안에 옮겨 적었고, 나머지는 넣지 않았습니다.
+
+| 빠진 것 | 하는 일 | 이 키트에서 |
+| - | - | - |
+| 이어받기 명령(`/handoff`) 본문 | 긴 세션의 맥락을 메모리에 남긴다 | 워크트리 분기 절만 `snippets/` 에 있다 |
+| 전역 `CLAUDE.md` 위임 규칙 | 메인은 판단만, 파일 작업은 서브에이전트 | 필요한 규칙만 스킬 「세션 규칙」에 적었다 |
+| 장시간 자율 실행 스킬 | 진행 파일 틀의 원래 출처 | 틀만 `work-session/` 에 있다 |
+| UI 가이드 · 공유 문서 · 문체 스킬 | 기획 트랙에서 화면 · 공유 문서를 만든다 | 있으면 쓰라고만 적었다 |
+| 요구사항 인터뷰 명령 | 사용자에게 질문을 이어서 한다 | 있으면 안내하라고만 적었다 |
+| 상태 줄 컨텍스트 표시 | 세션 크기를 보여 준다 | 없다 |
+| 프로젝트 플러그인 에이전트 · 스킬 | 커밋 · 리뷰 · 테스트 | 없다 |
+
+## 상태
+
+- 스킬 두 개와 현황판은 실제로 쓰는 중이다.
+- `hooks/sibling-read-nudge.cjs` 는 시험 중이다(효과 판정 전). 선택 사항이다.
+- 숫자(git 명령 약 22회 · 새 세션 약 88k 토큰)는 원래 환경의 실측값이다. 환경마다 다르다.

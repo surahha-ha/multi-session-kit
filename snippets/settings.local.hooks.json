@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Grep|Glob|Bash|PowerShell|Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"<HOME>/.claude/hooks/sibling-read-nudge.cjs\""
+          }
+        ]
+      }
+    ]
+  }
+}
