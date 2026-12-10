@@ -14,9 +14,14 @@ const FILES = [
   ['skills/control-session/pair-status.mjs', '~/.claude/skills/control-session/pair-status.mjs', 'js'],
   ['skills/control-session/pair-status.test.mjs', '~/.claude/skills/control-session/pair-status.test.mjs', 'js'],
   ['skills/control-session/session-kit.config.example.json', '~/.claude/skills/control-session/session-kit.config.example.json', 'json'],
+  ['skills/control-session/track-board.mjs', '~/.claude/skills/control-session/track-board.mjs', 'js'],
+  ['skills/control-session/track-board.test.mjs', '~/.claude/skills/control-session/track-board.test.mjs', 'js'],
+  ['skills/control-session/find-cwd.ps1', '~/.claude/skills/control-session/find-cwd.ps1 (선택, Windows 만)', 'powershell'],
   ['skills/work-session/SKILL.md', '~/.claude/skills/work-session/SKILL.md', 'markdown'],
   ['skills/work-session/PROGRESS_TEMPLATE.md', '~/.claude/skills/work-session/PROGRESS_TEMPLATE.md', 'markdown'],
   ['skills/work-session/PLAN_TEMPLATE.md', '~/.claude/skills/work-session/PLAN_TEMPLATE.md', 'markdown'],
+  ['commands/pair-status.md', '~/.claude/commands/pair-status.md', 'markdown'],
+  ['commands/track-board.md', '~/.claude/commands/track-board.md (선택, herdr 를 쓸 때)', 'markdown'],
   ['snippets/CLAUDE.local.track-proposal.md', '두 원본 폴더의 CLAUDE.local.md 에 붙인다(설치 5단계)', 'markdown'],
   ['snippets/handoff-worktree-branch.md', '이어받기 명령에 넣는다(설치 6단계, 선택)', 'markdown'],
   ['snippets/settings.local.hooks.json', '<app>-web/.claude/settings.local.json 에 합친다(설치 7단계, 선택)', 'json'],
@@ -48,7 +53,7 @@ function fenceFor(content) {
 }
 
 const parts = [
-  '# SESSION-KIT — 통합 세션 · 작업 세션 · 기획 세션 구조 (단일 파일판)',
+  '# SESSION-KIT — 관제 창 · 작업 세션 · 기획 세션 · 시험 세션 구조 (단일 파일판)',
   '',
   '> 이 파일은 `scripts/build-bundle.mjs` 가 만든다. 직접 고치지 않는다. 원본은 저장소의 각 파일이다.',
   '> Claude 에게: 사용자가 「이 문서대로 환경 구성해 줘」라고 하면, 아래 「설치 절차」를 1단계부터 따른다. 파일 원본은 「파일 본문」 절의 코드 블록이다.',

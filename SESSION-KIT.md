@@ -1,4 +1,4 @@
-# SESSION-KIT — 통합 세션 · 작업 세션 · 기획 세션 구조 (단일 파일판)
+# SESSION-KIT — 관제 창 · 작업 세션 · 기획 세션 · 시험 세션 구조 (단일 파일판)
 
 > 이 파일은 `scripts/build-bundle.mjs` 가 만든다. 직접 고치지 않는다. 원본은 저장소의 각 파일이다.
 > Claude 에게: 사용자가 「이 문서대로 환경 구성해 줘」라고 하면, 아래 「설치 절차」를 1단계부터 따른다. 파일 원본은 「파일 본문」 절의 코드 블록이다.
@@ -6,7 +6,7 @@
 ## 소개
 
 Claude Code 창(세션) 하나로 모든 일을 하던 방식을 역할별 여러 창으로 바꾼 기록입니다.
-역할은 통합 세션 1개 · 작업 세션 N개 · 기획 세션입니다.
+역할은 관제 창(통합 세션) · 작업 세션 N개 · 기획 세션 · 시험 세션입니다.
 
 이 저장소는 그 구조를 그대로 옮겨 쓸 수 있게 스킬 · 스크립트 · 설정 조각을 모았습니다.
 Claude 에게 「`SESSION-KIT.md` 대로 환경 구성해 줘」라고 하면 같은 구조가 만들어집니다. 쓸지 말지는 읽는 분이 정합니다.
@@ -25,12 +25,16 @@ FE 레포와 BE 레포를 함께 고치는 서비스였습니다. 처음에는 F
 
 | 역할 | 여는 자리 | 하는 일 | 하지 않는 일 |
 | - | - | - | - |
-| 사용자 | - | 트랙 개설 · 결정 · 병합을 결재한다 | - |
-| 통합 세션(1개) | FE 원본 폴더 | 현황 보기 · 트랙 열기와 닫기 · 공유 메모리 쓰기 | 코드 본문 읽기 · 코드 고치기 |
-| 작업 세션(N개) | 트랙의 워크트리 짝 | 트랙 하나의 코드 고치기 · 진행 파일 쓰기 | 공유 메모리 쓰기 · 다른 트랙 파일 고치기 |
+| 사용자 | - | 트랙 개설 · 결정 · 병합을 결재한다. 작업 창과 직접 대화한다 | - |
+| 관제 창(통합 세션) | FE 원본 폴더. 필요할 때 열고 언제든 닫는다 | 현황 보기 · 트랙 열기와 정리 · 여러 트랙 판단 | 코드 본문 읽기 · 코드 고치기 · 작업 창에 지시 중계 |
+| 작업 세션(N개) | 트랙의 워크트리 짝 | 트랙 하나의 코드 고치기 · 진행 파일 쓰기 · 작업 브랜치 커밋과 푸시 | 다른 트랙 열기와 정리 · 다른 창의 메모리 줄 고치기 |
 | 기획 세션 | `plan-` 워크트리 | 요구사항(R)과 결정(D)을 기획 문서에 쓰기 | 코드 고치기 |
+| 시험 세션 | `test-` 워크트리(detached) | 브라우저 · 공유 환경 시험 하나를 돌리고 결과 쓰기 | 코드 고치기 · 커밋 |
 
-통합 세션은 관제탑과 비슷합니다. 비행기(작업 세션)를 직접 몰지 않고, 어느 활주로가 비었는지 보고 이착륙을 허가합니다.
+관제 창은 관제탑과 비슷합니다. 비행기(작업 세션)를 직접 몰지 않고, 어느 활주로가 비었는지 보고 이착륙을 허가합니다.
+관제 창은 상설이 아닙니다. 결정을 바로 파일에 적기 때문에, 창을 닫아도 다음 창이 파일만 읽고 이어받습니다.
+
+공유 메모리는 창마다 씁니다. 각 창은 자기 토픽 파일과 `MEMORY.md` 의 자기 줄만 고칩니다. 처음에는 통합 세션만 썼지만, 작업 창의 기록을 옮기는 일이 병목이 되어 바꿨습니다.
 
 ### 트랙은 무엇인가요?
 
@@ -45,19 +49,34 @@ FE 레포와 BE 레포를 함께 고치는 서비스였습니다. 처음에는 F
 ### 하루 흐름은 어떻게 되나요?
 
 ```
-사용자 ──결재──▶ 통합 세션 (FE 원본 폴더)
-                  │  「세션 현황」 → pair-status.mjs 1회
-                  ├── 트랙 개설 ──────▶ 작업 세션 (myapp-web-login + myapp-api-login)
-                  ├── 기획 트랙 개설 ──▶ 기획 세션 (myapp-api-plan-search)
-                  ◀── 진행 파일 표 ─────┘ (작업 세션은 자기 진행 파일에만 기록)
+사용자 ──결재──▶ 관제 창 (FE 원본 폴더, 필요할 때만)
+   │              │  「세션 현황」 → pair-status.mjs 1회
+   │              ├── 트랙 개설 ──────▶ 작업 세션 (myapp-web-login + myapp-api-login)
+   │              ├── 기획 트랙 개설 ──▶ 기획 세션 (myapp-api-plan-search)
+   │              └── 시험 세션 개설 ──▶ 시험 세션 (myapp-web-test-login, detached)
+   │                     (관제 창은 첫 지시만 보낸다)
+   └──── 직접 대화 ─────▶ 각 작업 창 ── 진행 파일 · /pair-status · 현황 칸
 ```
 
-1. 사용자가 FE 원본 폴더에서 통합 세션을 열고 「세션 현황」이라고 말합니다.
-2. 통합 세션이 현황판 스크립트를 한 번 돌리고, 손볼 행만 표로 보여 줍니다.
-3. 커밋이 남는 일이 들어오면, 통합 세션이 트랙으로 열지 제안합니다. 사용자는 예 · 아니오만 답합니다.
-4. 트랙을 열면 작업 세션이 워크트리 짝에서 일하고, 진행 파일에 상태를 적습니다.
-5. 요구사항이 덜 정해졌으면 기획 트랙을 먼저 엽니다. 결정이 다 나면 개발 트랙을 엽니다.
-6. 트랙이 끝나면 통합 세션이 완료 기준과 요구사항을 대조하고 트랙을 닫습니다.
+1. 사용자가 FE 원본 폴더에서 관제 창을 열고 「세션 현황」이라고 말합니다.
+2. 관제 창이 현황판 스크립트를 한 번 돌리고, 손볼 행만 표로 보여 줍니다.
+3. 커밋이 남는 일이 들어오면, 관제 창이 트랙으로 열지 제안합니다. 사용자는 예 · 아니오만 답합니다.
+4. 트랙을 열면 관제 창이 작업 창을 띄우고 첫 지시 하나만 보냅니다. 그 뒤에는 사용자가 작업 창과 직접 대화합니다.
+5. 작업 세션은 워크트리 짝에서 일하고, 진행 파일에 상태와 결정을 바로 적습니다.
+6. 요구사항이 덜 정해졌으면 기획 트랙을 먼저 엽니다. 결정이 다 나면 개발 트랙을 엽니다.
+7. 브라우저나 공유 환경 시험은 시험 세션에서 돌립니다. 커밋할 일이 없어서 브랜치 없이 엽니다.
+8. 트랙이 끝나면 관제 창이 완료 기준과 요구사항을 대조하고 트랙을 정리합니다.
+
+### 현황은 어떻게 보나요?
+
+두 가지가 있습니다. 둘 다 git 을 읽기만 합니다.
+
+| 도구 | 보이는 자리 | 쓰는 때 |
+| - | - | - |
+| `/pair-status` 커맨드 | 그 창의 대화 | 어느 창에서나 짝 상태와 손볼 행을 볼 때 |
+| `/track-board` 커맨드 (현황 칸) | herdr 칸 하나 | 트랙 표를 띄워 두고 주기마다 다시 볼 때 |
+
+현황 칸은 행마다 탭 이름 · 트랙 · 브랜치 · 시작 시각 · 푸시 상태 · MR · 상태(`진행` · `푸시됨` · `MR 열림` · `끝`)를 보여 줍니다. 세션의 자기 보고가 아니라 git 과 GitLab 에서 읽은 값입니다. GitLab 설정이 없으면 MR 칸은 `?` 로 남고, 나머지는 그대로 보입니다.
 
 ### 현황판은 무엇을 보여 주나요?
 
@@ -93,7 +112,9 @@ plan-search same=- DIRTY:api,UNPUSHED:api,BLOCKED:api,DECIDE:api
 | 항목 | 전 | 후 |
 | - | - | - |
 | 두 레포 상태 확인 | 세션마다 git 명령 약 22회 | 스크립트 1회 |
-| 공유 메모리 | 여러 창이 함께 고친다 | 통합 세션만 고친다 |
+| 공유 메모리 | 여러 창이 아무 줄이나 고친다 | 각 창이 자기 토픽 파일과 자기 줄만 고친다 |
+| 관제 창 | 상설 창 하나가 모든 지시를 받는다 | 필요할 때 연다. 작업 창에 지시를 중계하지 않는다 |
+| 시험 | 메인 창에서 브라우저 시험을 돌린다 | 시험 세션이 detached 워크트리에서 돌린다 |
 | 일의 경계 | 한 폴더에 여러 일이 섞인다 | 트랙마다 워크트리 짝 |
 | 진행 상태 | 대화 기록 안에 있다 | 진행 파일 표에 있다 |
 | 결정 대기 | 대화 속에 묻힌다 | `DECIDE` 플래그로 맨 위에 보인다 |
@@ -101,10 +122,10 @@ plan-search same=- DIRTY:api,UNPUSHED:api,BLOCKED:api,DECIDE:api
 
 ### 설치 개요
 
-1. 전제를 확인한다: Claude Code · git · Node.js. 선택: herdr · graft.
+1. 전제를 확인한다: Claude Code · git · Node.js. 선택: herdr · glab · graft.
 2. FE 레포 · BE 레포 이름과 작업공간 폴더를 정한다.
-3. 스킬 두 개를 `~/.claude/skills/` 에 복사한다.
-4. `session-kit.config.json` 에 이름과 폴더를 적는다.
+3. 스킬 두 개를 `~/.claude/skills/` 에, 커맨드 두 개를 `~/.claude/commands/` 에 복사한다.
+4. `session-kit.config.json` 에 이름과 폴더를 적는다. GitLab MR 칸을 쓰면 `gitlab` 도 적는다.
 5. 두 원본 폴더의 `CLAUDE.local.md` 에 트랙 제안 절을 넣는다.
 6. (선택) 이어받기 명령 분기 · graft 대책 · 시험 중 훅을 넣는다.
 7. FE 원본 폴더에서 「세션 현황」이라고 말해 확인한다.
@@ -117,8 +138,9 @@ plan-search same=- DIRTY:api,UNPUSHED:api,BLOCKED:api,DECIDE:api
 | - | - | - |
 | Claude Code | 예 | 모든 세션 |
 | git | 예 | 워크트리 · 현황판 |
-| Node.js | 예 | `pair-status.mjs` · 훅. 검증은 v24 에서 했다 |
-| herdr | 아니오 | 작업 세션 창을 자동으로 연다. 없으면 `cd <워크트리> && claude` 한 줄을 받는다 |
+| Node.js | 예 | `pair-status.mjs` · `track-board.mjs` · 훅. 검증은 v24 에서 했다 |
+| herdr | 아니오 | 작업 세션 창을 자동으로 연다. 현황 칸을 띄운다. 없으면 `cd <워크트리> && claude` 한 줄을 받는다 |
+| glab | 아니오 | 현황 칸의 MR 칸을 GitLab 에서 읽는다. 없으면 MR 칸이 `?` 다 |
 | graft | 아니오 | 코드 색인 도구. 쓰면 워크트리마다 stamp 를 복사한다 |
 
 herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 나눠 띄우는 도구입니다. 없어도 모든 절차가 돌아가고, 창을 사람이 직접 엽니다.
@@ -130,13 +152,18 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 | `README.md` | 이 소개 |
 | `INSTALL.md` | 설치 · 확인 · 되돌리기 절차 |
 | `SESSION-KIT.md` | 단일 파일판. `scripts/build-bundle.mjs` 가 만든다 |
-| `skills/control-session/SKILL.md` | 통합 세션 절차 |
+| `skills/control-session/SKILL.md` | 관제 창(통합 세션) 절차 · 닫기 전 기록 · 공유 메모리 쓰기 규칙 |
 | `skills/control-session/pair-status.mjs` | 현황판 스크립트 |
 | `skills/control-session/pair-status.test.mjs` | 현황판 테스트 |
+| `skills/control-session/track-board.mjs` | 현황 칸 스크립트 |
+| `skills/control-session/track-board.test.mjs` | 현황 칸 테스트 |
+| `skills/control-session/find-cwd.ps1` | Windows 전용. 지워지지 않는 워크트리 폴더를 잡은 프로세스를 찾는다 |
 | `skills/control-session/session-kit.config.example.json` | 설정 예시 |
-| `skills/work-session/SKILL.md` | 작업 세션 · 기획 트랙 절차 |
+| `skills/work-session/SKILL.md` | 작업 세션 · 기획 트랙 · 시험 세션 · 기본 브랜치 병합 절차 |
 | `skills/work-session/PROGRESS_TEMPLATE.md` | 진행 파일 틀 |
 | `skills/work-session/PLAN_TEMPLATE.md` | 기획 문서 틀 |
+| `commands/pair-status.md` | `/pair-status` 커맨드. 어느 창에서나 현황을 본다 |
+| `commands/track-board.md` | `/track-board` 커맨드. 현황 칸을 띄운다 |
 | `snippets/CLAUDE.local.track-proposal.md` | 원본 폴더 `CLAUDE.local.md` 에 넣는 트랙 제안 절 |
 | `snippets/handoff-worktree-branch.md` | 이어받기 명령에 넣는 워크트리 분기 절 |
 | `snippets/settings.local.hooks.json` | 시험 중 훅 배선 예시 |
@@ -157,10 +184,14 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 | 요구사항 인터뷰 명령 | 사용자에게 질문을 이어서 한다 | 있으면 안내하라고만 적었다 |
 | 상태 줄 컨텍스트 표시 | 세션 크기를 보여 준다 | 없다 |
 | 프로젝트 플러그인 에이전트 · 스킬 | 커밋 · 리뷰 · 테스트 | 없다 |
+| 커밋 등급 · 리뷰 기록 도구 | 기본 브랜치 자동 병합의 조건 A · B 를 판정한다 | 판정 규칙과 출력 꼴만 work-session 「기본 브랜치 병합」에 적었다. 없으면 늘 사용자에게 묻는다 |
+| 서브에이전트 git 쓰기 차단 훅 | 서브에이전트의 git 쓰기를 막는다 | 그 훅이 있는 환경의 절차만 적었다 |
 
 ### 상태
 
-- 스킬 두 개와 현황판은 실제로 쓰는 중이다.
+- 2026-12-03 재설계를 반영했다. 관제 창 비상설 · 지시 중계 없음 · 창마다 공유 메모리 쓰기 · 시험 세션 · 현황 칸이다.
+- 스킬 두 개 · 현황판 · 현황 칸은 실제로 쓰는 중이다.
+- 현황 칸 `--open` 은 Windows 에서만 검증했다. MR 원천은 GitLab 하나다.
 - `hooks/sibling-read-nudge.cjs` 는 시험 중이다(효과 판정 전). 선택 사항이다.
 - 숫자(git 명령 약 22회 · 새 세션 약 88k 토큰)는 원래 환경의 실측값이다. 환경마다 다르다.
 
@@ -177,6 +208,7 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 | git | 예 | `git --version` |
 | Node.js | 예 | `node --version` (검증은 v24 에서 했다) |
 | herdr | 아니오 | `herdr --version`. 없으면 작업 세션 창을 사람이 연다 |
+| glab | 아니오 | `glab --version`. 없으면 현황 칸의 MR 칸이 `?` 다 |
 | graft | 아니오 | `graft --version`. 없으면 graft 단계를 건너뛴다 |
 
 - FE 레포와 BE 레포가 같은 폴더 아래에 형제로 있어야 한다.
@@ -212,13 +244,20 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 | `skills/control-session/pair-status.mjs` | `~/.claude/skills/control-session/pair-status.mjs` | 예 |
 | `skills/control-session/pair-status.test.mjs` | `~/.claude/skills/control-session/pair-status.test.mjs` | 예 |
 | `skills/control-session/session-kit.config.example.json` | `~/.claude/skills/control-session/session-kit.config.example.json` | 예 |
+| `skills/control-session/track-board.mjs` | `~/.claude/skills/control-session/track-board.mjs` | 예 |
+| `skills/control-session/track-board.test.mjs` | `~/.claude/skills/control-session/track-board.test.mjs` | 예 |
+| `skills/control-session/find-cwd.ps1` | `~/.claude/skills/control-session/find-cwd.ps1` | 아니오(Windows 만) |
 | `skills/work-session/SKILL.md` | `~/.claude/skills/work-session/SKILL.md` | 예 |
 | `skills/work-session/PROGRESS_TEMPLATE.md` | `~/.claude/skills/work-session/PROGRESS_TEMPLATE.md` | 예 |
 | `skills/work-session/PLAN_TEMPLATE.md` | `~/.claude/skills/work-session/PLAN_TEMPLATE.md` | 예 |
+| `commands/pair-status.md` | `~/.claude/commands/pair-status.md` | 예 |
+| `commands/track-board.md` | `~/.claude/commands/track-board.md` | 아니오(herdr 를 쓸 때) |
 | `hooks/sibling-read-nudge.cjs` | `~/.claude/hooks/sibling-read-nudge.cjs` | 아니오(7단계) |
 | `hooks/sibling-read-nudge.test.cjs` | `~/.claude/hooks/sibling-read-nudge.test.cjs` | 아니오(7단계) |
 
+- 같은 이름의 커맨드가 `~/.claude/commands/` 에 이미 있으면, 덮어쓰기 전에 사용자에게 묻는다.
 - 파일은 UTF-8(BOM 없음)로 쓴다.
+- `find-cwd.ps1` 은 ASCII 그대로 둔다. 왜: Windows PowerShell 5.1 은 BOM 없는 `.ps1` 을 ANSI 로 읽는다.
 - 한글이 든 파일은 셸 리다이렉션으로 쓰지 않는다. 파일 쓰기 도구로 쓴다.
 - 왜: 셸에 따라 한글이 다른 인코딩으로 저장된다.
 
@@ -230,9 +269,17 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
    {
      "workspace": "<WORKSPACE>",
      "feRepo": "<app>-web",
-     "beRepo": "<app>-api"
+     "beRepo": "<app>-api",
+     "baseBranch": "develop"
    }
    ```
+   - `baseBranch` 는 작업 브랜치가 병합되는 브랜치다. 없으면 `develop` 이다.
+   - GitLab 을 쓰고 현황 칸의 MR 칸을 보려면, 사용자에게 GitLab 호스트와 두 프로젝트 id 를 묻는다. 그 값으로 `gitlab` 키를 더한다.
+     ```json
+     "gitlab": { "host": "<gitlab 호스트>", "projects": { "web": <FE 프로젝트 id>, "api": <BE 프로젝트 id> } }
+     ```
+   - 프로젝트 id 자리에 URL 인코딩한 경로(예: `"group%2Fmyapp-web"`)를 써도 된다.
+   - `glab` 은 그 호스트에 로그인돼 있어야 한다(`glab auth status`).
 3. 현황판을 1회 실행한다.
    ```
    node ~/.claude/skills/control-session/pair-status.mjs
@@ -242,10 +289,17 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
    - 종료코드 1 이면, `ERROR:` 줄을 읽고 경로와 이름을 고친다.
 5. 테스트를 1회 실행한다.
    ```
-   node --test ~/.claude/skills/control-session/pair-status.test.mjs
+   node --test ~/.claude/skills/control-session/pair-status.test.mjs ~/.claude/skills/control-session/track-board.test.mjs
    ```
    - 종료코드 0 이고 `fail 0` 이면, 통과다.
    - 출력을 파이프로 넘기지 않는다. 종료코드가 가려진다.
+   - `pair-status.test.mjs` 의 한 테스트는 임시 폴더에 git 레포를 만들어 스크립트를 실행한다. 원격이나 네트워크는 쓰지 않는다.
+6. 현황 칸을 1회 실행한다.
+   ```
+   node ~/.claude/skills/control-session/track-board.mjs
+   ```
+   - 종료코드 0 이고 첫 줄이 `track-board` 로 시작하면, 통과다.
+   - `gitlab` 키를 넣었는데 MR 칸이 모두 `?` 이고 머리 줄에 `FAILED` 가 있으면, `glab` 로그인과 프로젝트 id 를 확인한다.
 
 - 환경 변수 `SESSION_KIT_WORKSPACE` · `SESSION_KIT_FE_REPO` · `SESSION_KIT_BE_REPO` 는 설정 파일보다 앞선다.
 - 설정 파일을 다른 자리에 두려면, `SESSION_KIT_CONFIG` 에 그 경로를 준다.
@@ -312,10 +366,13 @@ graft 를 쓰지 않으면, 이 단계를 건너뛴다.
    - control-session 스킬이 불리고, 플래그 행 표나 `OK` 개수가 나오면 통과다.
    - 스킬이 불리지 않으면, `~/.claude/skills/control-session/SKILL.md` 자리와 머리(`name`)를 확인한다.
 4. 워크트리 폴더에서 연 세션에 「작업 세션 시작」을 입력하면, work-session 스킬이 불린다.
+5. 아무 창에서 `/pair-status` 를 입력하면, 현황 보고가 나온다.
+   - 커맨드가 없다고 나오면, `~/.claude/commands/pair-status.md` 자리를 확인한다.
 
 ### 10. 되돌린다
 
-1. 3단계에서 복사한 파일과 4단계 설정 파일을 지운다.
+1. 3단계에서 복사한 파일(스킬 · 커맨드 · 훅)과 4단계 설정 파일을 지운다.
+   - 현황 칸이 떠 있으면, 먼저 그 칸에서 Ctrl+C 로 끈다.
 2. 2단계 백업이 있으면, 원래 자리로 복사한다.
 3. 두 `CLAUDE.local.md` 에서 `## 트랙 제안` 절을 지운다.
 4. 6단계를 했으면, 이어받기 명령에서 「워크트리 분기」 절을 지운다.
@@ -336,16 +393,27 @@ graft 를 쓰지 않으면, 이 단계를 건너뛴다.
 ````markdown
 ---
 name: control-session
-description: 통합 세션 시작 절차 — FE·BE 두 레포의 워크트리 짝 상태를 스크립트 1회로 읽고 플래그 행만 보고한다. 트랙 개설 · 기획 트랙 개설 · 승인 관문 · 인수 검증도 맡는다. 트리거 — "통합 세션", "관제 세션", "세션 현황", "짝 상태", "워크트리 상태", "어느 브랜치에 뭐 있어", "기획 트랙 열기", "작업 세션 열어 줘", "<이름> 작업 세션 열어 줘", "기획 세션 열어 줘".
+description: 통합 세션(관제 창) 절차 — FE 원본 창에서 필요할 때 열고 언제든 닫는다. 트랙 열기 · 현황 · 정리 · 여러 트랙 판단을 맡고, 작업 세션에 지시를 중계하지 않는다. FE·BE 두 레포의 워크트리 짝 상태를 스크립트 1회로 읽고 플래그 행만 보고한다. 기획 트랙 개설 · 시험 세션 개설 · 승인 관문 · 인수 검증 · 닫기 전 기록도 맡는다. 트리거 — "통합 세션", "관제 세션", "관제 창", "닫기 전 기록", "세션 현황", "짝 상태", "워크트리 상태", "어느 브랜치에 뭐 있어", "기획 트랙 열기", "작업 세션 열어 줘", "<이름> 작업 세션 열어 줘", "기획 세션 열어 줘", "시험 세션 열어 줘", "브라우저 시험 해 줘".
 ---
 
-# 통합 세션
+# 통합 세션 — 관제 창
 
-통합 세션은 FE · BE 두 레포의 워크트리 전체를 보고 판단하는 세션이다.
-작업 세션은 워크트리 하나에서 코드를 고친다. 통합 세션은 그 작업들을 관제한다.
-작업 세션 절차는 [work-session](../work-session/SKILL.md) 이 정한다.
+통합 세션은 관제 창이다. FE 원본 폴더(`<WORKSPACE>/<app>-web`)에서 연다.
+관제 창은 트랙 열기 · 현황 · 정리 · 여러 트랙 판단을 한다.
+작업 세션은 워크트리 하나에서 코드를 고친다. 작업 세션 절차는 [work-session](../work-session/SKILL.md) 이 정한다.
 
-역할: 사용자가 결재한다. 통합 세션은 트랙을 열고 닫는다. 작업 세션은 개발 트랙이나 기획 트랙 하나를 맡는다.
+- 관제 창은 상설이 아니다. 필요할 때 열고, 일이 끝나면 닫는다.
+  - 닫기 전에 아래 「닫기 전 기록」을 한다.
+  - 상태를 대화에 들고 있지 않는다. 결정은 정한 즉시 파일에 적는다.
+  - 왜: 상태가 대화에만 있으면, 창을 닫을 수 없다.
+- 관제 창은 작업 세션에 지시를 중계하지 않는다. 작업 세션을 열 때 첫 지시 하나만 보낸다.
+  - 그 뒤에는 사용자가 작업 창과 직접 대화한다.
+  - 왜: 통로가 둘이면, 관제 창의 보고가 낡는다.
+- 작업 창은 관제를 하지 않는다. 현황은 `/pair-status` 커맨드로 보기만 한다.
+- 근거: 2026-12-03 관제 재설계 결정. 원래 환경에서 한 결정이다.
+
+역할: 사용자가 결재한다. 관제 창은 트랙을 열고 정리한다. 작업 세션은 개발 트랙이나 기획 트랙 하나를 맡는다.
+시험 세션은 커밋 없는 시험 하나를 맡는다.
 
 ## 이름과 설정
 
@@ -355,14 +423,16 @@ description: 통합 세션 시작 절차 — FE·BE 두 레포의 워크트리 �
 | `<app>-web` | FE 레포 폴더 이름. 이 레포를 web 쪽이라고 부른다 | 설정 `feRepo` |
 | `<app>-api` | BE 레포 폴더 이름. 이 레포를 api 쪽이라고 부른다 | 설정 `beRepo` |
 | `<접미사>` | 워크트리 폴더 이름의 끝부분. 짝을 맺는 열쇠다 | 폴더 이름 `<app>-web-<접미사>` · `<app>-api-<접미사>` |
+| `<기본 브랜치>` | 작업 브랜치가 병합되는 브랜치 | 설정 `baseBranch`. 없으면 `develop` |
 
 - 설정 파일은 이 스킬 폴더의 `session-kit.config.json` 이다.
 - 환경 변수 `SESSION_KIT_WORKSPACE` · `SESSION_KIT_FE_REPO` · `SESSION_KIT_BE_REPO` 가 있으면, 그 값이 설정 파일보다 앞선다.
+- 설정 `gitlab` 은 선택이다. 작업 현황 칸의 MR 칸만 쓴다. 꼴은 `track-board.mjs` 머리 주석에 있다.
 - 원본 폴더는 `<WORKSPACE>/<app>-web` 과 `<WORKSPACE>/<app>-api` 다. 워크트리가 아닌 첫 체크아웃이다.
 
 ## 시작 절차
 
-1. 세션 작업 폴더가 FE 원본 폴더(`<WORKSPACE>/<app>-web`)인지 확인한다.
+1. 세션 작업 폴더가 FE 원본 폴더(`<WORKSPACE>/<app>-web`, 워크트리 아님)인지 확인한다.
    - 다른 폴더이면, 사용자에게 FE 원본 폴더에서 다시 열라고 알린다.
    - 왜(추론): Claude Code 자동 메모리 폴더 이름이 작업 폴더 경로에서 나온다. 워크트리 폴더의 세션은 이 메모리를 싣지 않을 수 있다.
 2. 스크립트를 1회 실행한다.
@@ -380,15 +450,21 @@ description: 통합 세션 시작 절차 — FE·BE 두 레포의 워크트리 �
    - 막힘이 1건 이상이면, 그다음에 그 트랙을 적는다.
    - 막힘 사유가 필요하면, 서브에이전트가 그 진행 파일의 「막힘」 절을 요약한다.
    - `unparsed` 줄은 표 형식이 다르다고 적는다.
-   - 공유 메모리 갱신은 통합 세션이 한다. 아래 「세션 규칙」을 따른다.
 5. `HERDR_ENV=1` 이면, `herdr agent list` 를 1회 실행한다.
    - `HERDR_ENV` 가 없으면, 이 단계를 건너뛴다.
    - 출력은 JSON 이다. 세션 목록은 `.result.agents` 에 있다.
    - `cwd` 가 두 레포 폴더(`<app>-web*` · `<app>-api*`)인 행만 쓴다.
    - 이 창의 행은 표에서 뺀다.
    - 이 창의 행: `pane_id` 가 `HERDR_PANE_ID` 와 같다. 또는 `agent_session.value` 가 이 세션 ID 와 같다.
-   - 표로 보고한다. 표 칸: 제목 · 폴더 · 상태.
-   - 제목은 `terminal_title_stripped` 칸이다. 상태는 `agent_status` 칸이다.
+   - 표로 보고한다. 표 칸: 탭 이름 · 폴더 · 상태.
+   - 탭 이름은 사용자가 보는 탭 · 사이드바 이름이다. 상태는 `agent_status` 칸이다.
+   - 탭 이름을 얻으려면, 그 행의 `tab_id` 칸을 읽는다.
+   - `herdr tab list` 를 1회 실행한다. 같은 `tab_id` 행의 `label` 칸이 탭 이름이다.
+   - 근거: 2026-12-03 `herdr agent list` · `herdr tab list` 실측. 두 응답에 같은 `tab_id` 칸이 있다.
+   - `terminal_title_stripped` 칸은 세션 제목이다. Claude 세션이 스스로 붙이는 내부 제목이다.
+   - 세션 제목을 탭 이름으로 보고하지 않는다.
+   - 왜: 2026-12-03 통합 세션이 세션 제목 변화를 「창 제목이 바뀌었다」로 옮겼다. 사용자가 보는 탭 이름과 어긋났다.
+   - 왜: 세션 제목으로는 사이드바에서 세션을 찾을 수 없다.
    - 원본 폴더의 `working` 세션이 2개 이상이면, 「원본 창 여러 개」 경고를 낸다.
    - 원본 폴더는 `<app>-web` · `<app>-api` 두 폴더다. 이 창도 넣어 센다.
    - 왜: 실측(2026-11-26)에서 FE 원본 폴더에 세션 7개가 있었다. 그중 3개가 `working` 이었다.
@@ -397,6 +473,8 @@ description: 통합 세션 시작 절차 — FE·BE 두 레포의 워크트리 �
 `HERDR_ENV=1` 이면, 세션 표와 경고 여부도 보고에 있다.
 
 ## 트랙 개설
+
+실행: 백그라운드 서브에이전트
 
 통합 세션이 트랙을 열고, 그다음에 작업 세션이 그 트랙을 맡는다.
 
@@ -428,12 +506,12 @@ description: 통합 세션 시작 절차 — FE·BE 두 레포의 워크트리 �
 7. 작업 세션을 연다. `HERDR_ENV=1` 일 때만 herdr 로 연다.
    1. 트랙 이름을 정한다. herdr 에 보이는 이름이다.
       - 진행 파일 첫 줄 `# <작업 이름> — 진행 파일` 의 `<작업 이름>` 을 트랙 이름으로 쓴다.
-      - 제목이 템플릿 자리표시 그대로이면, 사용자 요청을 12자 안팎 한국어 명사구로 줄인다.
+      - 제목이 템플릿 자리표시 그대로이면, 사용자 요청을 12자 안팎 명사구로 줄인다.
       - 그 이름을 진행 파일 제목에 쓴다.
       - 확인: 한글 탭 이름이 화면에 표시된다(2026-11-26 `herdr tab list` 실측).
    2. `herdr workspace list` 를 실행한다.
    3. `label` 이 `<app>-web` 인 항목의 `workspace_id` 를 읽는다.
-      - 레포 하나뿐인 워크트리(예: `<app>-api-plan-*`)이면, 그 레포 label 의 작업공간을 쓴다. `--path` 는 그 워크트리다.
+      - 레포 하나뿐인 워크트리(예: `<app>-api-plan-*` · `<app>-web-test-*`)이면, 그 레포 label 의 작업공간을 쓴다. `--path` 는 그 워크트리다.
       - 미확인: `herdr worktree open --help` 에 `--workspace` 의 설명이 없다.
    4. 워크트리 작업공간을 연다.
       ```
@@ -447,23 +525,45 @@ description: 통합 세션 시작 절차 — FE·BE 두 레포의 워크트리 �
       ```
       herdr tab rename <탭 ID> "<트랙 이름>"
       ```
-      - `<탭 ID>` 는 `worktree open` 결과의 탭 ID 다.
+      - `<탭 ID>` 는 `worktree open` 결과의 `.result.tab.tab_id` 다.
+      - 근거: 2026-12-01 `herdr worktree open` 실측.
       - 결과에 탭 ID 가 없으면, `herdr agent list` 에서 pane ID 행의 `tab_id` 를 읽는다.
-      - 미확인: `worktree open` 결과에서 탭 ID 의 정확한 키.
       - 왜: 사용자가 말하는 「세션명」은 탭 이름이다.
    7. 그 칸에서 Claude 를 시작한다.
       ```
       herdr agent start <접미사> --kind claude --pane <pane ID>
       ```
       - 결과가 `agent_not_ready` 이면, 프롬프트를 보내지 않는다. 사용자에게 알린다.
-   8. 첫 지시를 보낸다.
+   8. 그 칸이 `idle` 이 될 때까지 기다린다.
       ```
-      herdr agent prompt <접미사> "작업 세션 시작"
+      herdr agent wait <접미사> --until idle --timeout 60000
       ```
-      - 에이전트 이름은 접미사(ASCII)로 둔다. 명령 대상을 안정적으로 식별하기 위해서다.
-      - 에이전트 이름을 트랙 이름으로 바꾸지 않는다. 한글 트랙 이름은 작업공간 이름(4)과 탭 이름(6)에만 쓴다.
-      - 왜: herdr 에이전트 이름은 소문자로 시작하고 소문자 · 숫자 · `-` · `_` 만 받는다(1~32자). 한글 이름은 `invalid_agent_name` 으로 거부된다(2026-11-30 `herdr agent rename` 실측).
-   9. 사용자에게 「사이드바의 <트랙 이름> 작업공간으로 넘어가세요」라고만 알린다.
+      - 종료코드가 0 이 아니면, 프롬프트를 보내지 않는다. 사용자에게 알린다.
+      - `idle` 만으로 Claude 화면이 떴다고 판정하지 않는다. 9 단계로 확인한다.
+   9. 화면을 읽어 Claude 화면이 떴는지 확인한다.
+      ```
+      herdr agent read <접미사> --lines 20
+      ```
+      - 출력에 `shift+tab` 이 있으면, Claude 화면이 떴다. 10 단계로 간다.
+      - `shift+tab` 은 Claude 입력칸 아래 모드 안내 줄에 있다.
+      - `shift+tab` 이 없으면, 같은 명령으로 다시 읽는다. 읽기는 첫 회를 넣어 5회까지 한다.
+      - 5회 모두 없으면, 프롬프트를 보내지 않는다. 마지막 출력을 사용자에게 알린다.
+      - 왜: 2026-12-01 실측 두 건이다.
+      - 첫째, `agent start` 직후 보낸 프롬프트가 입력칸에 남았다. 제출되지 않았다.
+      - 둘째, `wait --until idle` 이 Claude 화면 전에 돌아왔다. 칸은 셸 프롬프트 상태였다.
+   10. 첫 지시를 보낸다.
+       ```
+       herdr agent prompt <접미사> "작업 세션 시작"
+       ```
+       - 보고 언어를 정해 두면, 첫 지시 뒤에 붙인다(예: `"작업 세션 시작. 보고는 한국어로."`).
+       - 이 첫 지시 뒤에는 그 작업 세션에 프롬프트를 보내지 않는다. 사용자가 그 창과 직접 대화한다.
+       - 에이전트 이름은 접미사(ASCII)로 둔다. 명령 대상을 안정적으로 식별하기 위해서다.
+       - 에이전트 이름을 트랙 이름으로 바꾸지 않는다. 한글 트랙 이름은 작업공간 이름(4)과 탭 이름(6)에만 쓴다.
+       - 왜: herdr 에이전트 이름은 소문자로 시작하고 소문자 · 숫자 · `-` · `_` 만 받는다(1~32자). 한글 이름은 `invalid_agent_name` 으로 거부된다(2026-11-30 `herdr agent rename` 실측).
+       - Git Bash 에서 `/` 로 시작하는 명령(예: `/clear`)을 보내면, `MSYS_NO_PATHCONV=1` 을 붙인다.
+       - 또는 그 명령을 PowerShell 로 보낸다.
+       - 왜: 2026-12-03 Git Bash 가 `/clear` 를 Git 설치 폴더 아래 경로로 바꿔 보냈다.
+   11. 사용자에게 「사이드바의 <트랙 이름> 작업공간으로 넘어가세요」라고만 알린다.
    - `HERDR_ENV` 가 없으면, 사용자에게 아래 한 줄을 준다. 사용자가 새 터미널에 붙여 넣고, 첫 지시로 「작업 세션 시작」을 쓴다.
      ```
      cd <워크트리 경로> && claude
@@ -487,6 +587,8 @@ stamp 복사 결과(graft 를 쓸 때)와 세션을 연 방법이 보고에 있�
 
 ### 기획 트랙 개설
 
+실행: 백그라운드 서브에이전트
+
 1. 문서 레포와 워크트리 폴더를 정한다. 기준은 [work-session](../work-session/SKILL.md) 「기획 트랙」 「문서 자리」 표다.
    - 짝 레포 워크트리는 만들지 않는다.
 2. 진행 파일은 그 워크트리의 `docs/plans/<주제>.progress.md` 다. 위 「트랙 개설」 2~4 단계로 만든다.
@@ -497,13 +599,102 @@ stamp 복사 결과(graft 를 쓸 때)와 세션을 연 방법이 보고에 있�
 
 완료 기준: 워크트리 폴더 이름이 `<app>-<web|api>-plan-<주제>` 꼴이고, 진행 파일 메타가 채워져 있다.
 
+### 시험 세션 개설
+
+실행: 백그라운드 서브에이전트
+
+시험 세션은 커밋 없는 시험 하나를 맡는다. 코드를 고치지 않는다.
+시험 세션 절차는 [work-session](../work-session/SKILL.md) 「시험 세션」 절이 정한다.
+
+1. 여는 기준을 확인한다. 아래 하나라도 맞으면, 시험 세션을 연다.
+   - 브라우저로 시험한다.
+   - 공유 환경(dev · stage)에 쓴다.
+   - 시험 중에 사용자가 조작하거나 답해야 한다.
+   - 호출 수는 기준이 아니다.
+   - 하나도 맞지 않으면, 세션을 열지 않는다. 서브에이전트에 맡긴다.
+   - 왜: 서브에이전트는 사용자와 대화하지 못한다. 짧은 읽기 확인은 서브에이전트로 충분했다(2026-12-01 목록 16건 확인).
+   - 브라우저 시험 세션은 동시에 하나만 연다.
+   - `HERDR_ENV=1` 이면, 열기 전에 `herdr agent list` 로 다른 시험 세션을 확인한다.
+   - `cwd` 가 `-test-` 폴더인 세션이 있으면, 열지 않는다. 사용자에게 알린다.
+   - 왜(추론): 브라우저 연결은 하나다. 두 세션이 같은 브라우저를 조작하게 된다.
+2. 레포를 하나 정한다. 화면 시험은 web, API 시험은 api 다.
+   - 짝 레포 워크트리는 만들지 않는다.
+3. 시험 워크트리를 시험할 커밋에 detached 로 만든다. 브랜치를 만들지 않는다.
+   ```
+   git -C <원본 레포> worktree add --detach ../<app>-<web|api>-test-<주제> <시험할 커밋>
+   ```
+   - 공유 환경 시험이면, 시험할 커밋은 그 환경에 배포된 브랜치의 로컬 origin ref 다.
+   - 로컬 origin ref 는 실제 배포 커밋과 다를 수 있다.
+   - 공유 환경 시험이면, 시험 전에 배포 커밋을 확인한다. 사용자나 배포 도구로 확인한다.
+   - 확인한 배포 커밋을 4 단계 `시험 대상` 행에 적는다.
+   - 확인하지 못하면, `시험 대상` 행에 「배포 커밋 미확인」을 적는다.
+   - 로컬 시험이면, 시험할 커밋은 대상 트랙 브랜치의 HEAD 다.
+   - 왜(추론): 커밋이 없는 일에 브랜치를 만들면, 현황판에 `UNPUSHED` 행만 늘어난다.
+4. 진행 파일은 그 워크트리의 아래 파일이다. 위 「트랙 개설」 2~4 단계로 만든다.
+   ```
+   docs/plans/<주제>.test.progress.md
+   ```
+   - 「메타」 `브랜치` 칸에 `없음(detached @<sha>)` 을 쓴다.
+   - 「메타」 `커밋 정책` 칸에 `커밋 안 함(브랜치 없음)` 을 쓴다.
+   - 「메타」에 `시험 대상` 행을 더한다. 트랙 · 커밋 · 환경을 적는다.
+   - 화면 시험이면, 「메타」에 `화면 진입 조건` 행을 더한다.
+   - `화면 진입 조건` 에는 케이스가 화면에 보이는 조건(보기 방식 · 필터 · 날짜 등)을 적는다.
+   - 왜: 2026-12-01 시범에서 기본 설정으로 열었다. 케이스 7건 중 6건이 화면에 안 보였다.
+   - 「메타」에 `짝짓기 키` 행을 더한다. 케이스와 화면 항목을 잇는 값이다.
+   - `짝짓기 키` 는 화면에 보이는 값으로 정한다.
+   - 왜: 2026-12-01 시범에서 상세 팝업에 내부 ID 가 보이지 않았다.
+   - 「완료 기준」 절에는 `- [ ] 케이스마다 결과가 있다` 한 줄만 쓴다.
+   - 「태스크」 표에 케이스를 한 행씩 쓴다.
+   - `실행 환경` 행과 `승인` 행은 비워 둔다. 시험 세션이 사용자에게 받아 채운다.
+5. 위 「트랙 개설」 6·7 단계로 stamp 를 복사하고 세션을 연다.
+   - stamp 는 워크트리가 있는 레포에만 복사한다.
+   - 에이전트 이름은 접미사 `test-<주제>` 다.
+   - 첫 지시만 다르다. `"작업 세션 시작"` 대신 `"시험 세션 시작"` 을 보낸다.
+6. 브라우저 선택과 공유 환경 쓰기 승인은 대신 받지 않는다. 시험 세션이 사용자에게 직접 받는다.
+
+완료 기준: 폴더가 `<app>-<web|api>-test-<주제>` 꼴이고 detached 다. 진행 파일 메타에 목표와 `시험 대상` 행이 있다. 「태스크」 표에 케이스 행이 있다.
+
+시험 세션이 끝나면, 통합 세션이 아래를 한다.
+
+1. 서브에이전트가 시험 진행 파일의 케이스 결과와 「종료 요약」을 요약한다.
+2. 그 결과를 공유 메모리나 대상 트랙 진행 파일로 옮긴다.
+   - 대상 트랙의 작업 세션이 열려 있으면, 진행 파일로 옮기지 않는다. 공유 메모리로 옮긴다(「닫기 전 기록」).
+   - 시험 진행 파일은 커밋되지 않는다. 옮기지 않으면 워크트리와 함께 사라진다.
+   - 캡처 파일이 워크트리 안에 있으면, 워크트리 밖으로 함께 옮긴다.
+   - 옮길 때 개인정보는 가린다. 규칙은 [work-session](../work-session/SKILL.md) 「시험 세션」 「진행」 절이다.
+3. 워크트리를 아래 순서로 지운다.
+   1. 워크트리에 남은 파일을 확인한다.
+      ```
+      git -C <워크트리 경로> status --short
+      ```
+   2. 시험 진행 파일을 워크트리 밖에 백업한다(예: `~/.claude/backups/<주제>/`).
+   3. 사용자 승인을 받는다. 1 단계의 파일 목록을 함께 보인다.
+   4. 통합 세션이 연 작업공간이면, 사용자에게 묻고 닫는다.
+      ```
+      herdr workspace close <workspace_id>
+      ```
+      - 닫기 규칙은 아래 「세션 규칙」의 herdr 작업공간 항목이다.
+      - 왜(추론): 작업공간의 셸이 그 폴더를 cwd 로 잡으면, 폴더가 남는다.
+   5. `--force` 로 워크트리를 지운다.
+      ```
+      git -C <원본 레포> worktree remove --force ../<app>-<web|api>-test-<주제>
+      ```
+   - 왜: 추적 안 됨 파일(진행 파일 등)이 있으면, `git worktree remove` 가 거부한다.
+   - 근거: 2026-12-01 통합 세션이 시범 워크트리를 status 확인 · 백업 · 승인 · `--force` 순서로 지웠다. `--force` 종료코드는 0 이었다.
+   - 폴더가 남으면, 아래 「워크트리 폴더가 지워지지 않을 때」를 따른다.
+
+완료 기준: 결과를 옮긴 자리가 보고에 있다. `git worktree list` 에 그 워크트리가 없다.
+
 ## 기존 워크트리에서 작업 세션 열기
+
+실행: 백그라운드 서브에이전트
 
 사용자가 「login 작업 세션 열어 줘」처럼 말하면 쓴다. 워크트리가 이미 있을 때다.
 
 1. `HERDR_ENV=1` 이면, `herdr agent list` 를 실행한다.
 2. 그 워크트리를 `cwd` 로 둔 `working` 세션이 있으면, 세션을 열지 않는다.
-   - 사용자에게 그 세션 제목(`terminal_title_stripped`)을 알린다.
+   - 사용자에게 그 세션의 탭 이름을 알린다. 세션 제목을 알리지 않는다.
+   - 탭 이름을 얻는 방법과 근거는 「시작 절차」 5 단계다.
 3. 「트랙 개설」 6 단계로 stamp 를 확인하고 복사한다.
 4. 「트랙 개설」 7 단계로 작업 세션을 연다.
    - pane ID 는 `herdr worktree open` 응답의 `.result.root_pane.pane_id` 에서 읽는다.
@@ -542,6 +733,26 @@ stamp 복사 결과(graft 를 쓸 때)와 세션을 연 방법이 보고에 있�
 
 완료 기준: 배정된 R 마다 충족 여부와 근거가 보고에 있다. 기획 트랙이면, 세 항목의 확인 결과가 보고에 있다.
 
+### 워크트리 폴더가 지워지지 않을 때
+
+Windows 전용이다. `git worktree remove` 뒤 빈 폴더가 `Device or resource busy` 로 남으면 한다.
+
+1. 원인을 짐작하지 않는다. 그 폴더를 cwd 로 둔 프로세스를 읽는다.
+   ```
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<HOME>/.claude/skills/control-session/find-cwd.ps1" -Needle <워크트리 폴더 이름>
+   ```
+   - 출력 줄: `<PID> <프로세스 이름> cwd=<경로>`. 마지막 줄 `unreadable` 은 읽지 못한 프로세스 수다.
+   - 읽기 전용이다. 종료코드 0 이어야 한다.
+2. 찾은 프로세스를 사용자에게 표로 보인다. 표 칸: PID · 이름 · 시작 시각 · 부모 PID 생존 여부.
+   - 흔한 범인: 상태 줄 스크립트를 돌리는 powershell · Git Bash `cygwin-console-helper`. 둘 다 닫은 세션이 남긴 고아다.
+3. 종료 명령은 사용자에게 `!` 로 넘긴다. 자동 모드가 `Stop-Process` 를 막을 수 있다.
+   - PID 만으로 끄지 않는다. 명령줄도 함께 걸러 PID 재사용 사고를 막는다.
+   ```
+   ! powershell -NoProfile -Command 'Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -in <PID,...> -and $_.CommandLine -like "*<명령줄 조각>*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force; "stopped " + $_.ProcessId }'
+   ```
+4. 같은 조건으로 다시 조회해 0건인지 확인한다. 그다음 폴더를 지운다.
+- 왜: cwd 는 명령줄에 없다. 그래서 짐작이나 명령줄 검색으로는 폴더를 잡은 프로세스를 찾지 못한다(2026-12-01 실측).
+
 ## 세션 규칙
 
 - 두 레포 상태는 스크립트 출력으로 판단한다.
@@ -551,11 +762,29 @@ stamp 복사 결과(graft 를 쓸 때)와 세션을 연 방법이 보고에 있�
   - 왜: 실측에서 비용 대부분이 세션 성장이었다. 서브에이전트 비용은 작았다. 본문을 읽을수록 통합 세션이 커진다.
 - 통합 세션은 코드를 고치지 않는다. 고칠 일은 해당 워크트리의 작업 세션이나 서브에이전트에 넘긴다.
   - 왜(추론): 통합 세션이 고치면 작업 세션과 같은 워크트리를 동시에 쓰게 된다.
-- 공유 메모리는 통합 세션만 쓴다. 대상은 자동 메모리 폴더의 `MEMORY.md` 와 이어받기 메모다.
-  - 작업 세션의 기록 거리는 진행 파일로 받아 통합 세션이 옮긴다.
-  - 왜: 측정 중에 다른 세션이 `MEMORY.md` 를 바꿨다.
-  - 위치: `~/.claude/projects/<FE 원본 폴더 경로에서 만든 이름>/memory/`
-- 컨텍스트가 커지면, 이어받기 명령(예: `/handoff`)으로 기록하고 새 통합 세션을 연다.
+- 통합 세션은 판단 · 사용자 질문만 한다. 작업 세션에 지시를 중계하지 않는다.
+  - 예외는 작업 세션을 열 때 보내는 첫 지시다(「트랙 개설」 7 단계 10).
+  - 왜: 통로가 둘이면 보고가 낡는다.
+  - 여러 단계 명령은 `run_in_background` 서브에이전트가 실행한다.
+  - 여러 단계 명령: 트랙 개설 · 기획/시험 세션 개설 · 기존 워크트리 세션 열기 · 워크트리/브랜치 정리 · 조사.
+  - 서브에이전트를 띄운 뒤, 통합 세션은 바로 사용자에게 돌아온다.
+  - 예외는 단일 읽기 명령뿐이다(예: `pair-status.mjs` 1회).
+  - 승인이 필요한 단계이면, 통합 세션이 먼저 사용자 승인을 받는다.
+  - 승인이 필요한 단계: 원격 삭제 · 작업공간 닫기 · 워크트리 삭제.
+  - 서브에이전트 프롬프트에 승인 범위를 적는다.
+  - 절 머리의 `실행: 백그라운드 서브에이전트` 줄이 이 규칙의 대상 절을 표시한다.
+  - 왜: 2026-12-03 통합 세션이 트랙 개설 · 정리를 직접 돌렸다. 그동안 사용자가 다음 일을 시키지 못했다.
+  - 서브에이전트의 git 쓰기를 훅으로 막는 환경이면, git 쓰기 단계는 서브에이전트가 명령과 이유를 보고한다. 통합 세션이 그 명령을 실행한다.
+  - git 쓰기 단계: 워크트리 생성 · 삭제, 브랜치 생성 · 삭제, 커밋, 푸시, `<기본 브랜치>` MR · 병합.
+  - 커밋 · 푸시는 사용자 승인 뒤에 실행한다.
+  - `<기본 브랜치>` MR · 병합의 조건과 절차는 [work-session](../work-session/SKILL.md) 「기본 브랜치 병합」 절이다.
+  - 서브에이전트 결과에 결정 거리가 있으면, 바로 파일에 적는다. 자리는 아래 「닫기 전 기록」 표다.
+- 통합 세션은 브라우저 시험을 직접 돌리지 않는다. 「시험 세션 개설」로 시험 세션을 연다.
+  - 왜: 2026-12-01 통합 세션이 브라우저로 시험을 돌렸다. 화면 캡처가 대화에 쌓였다.
+- 통합 세션은 브라우저 선택(deviceId)과 공유 환경 쓰기 승인을 대신 받지 않는다. 시험 세션이 사용자에게 직접 받는다.
+- 짧은 읽기 확인은 서브에이전트에 맡긴다. 시험 세션을 열지 않는다.
+- 공유 메모리는 각 창이 쓴다. 규칙은 아래 「닫기 전 기록」의 「공유 메모리 쓰기」다.
+- 컨텍스트가 커지면, 「닫기 전 기록」을 하고 창을 닫는다. 필요할 때 새 관제 창을 연다.
   - 기준 값은 각자 정한다(예: 컨텍스트 150k 토큰을 넘으면).
   - 왜: 위 실측에서 비용 대부분이 세션 성장이었다.
 - 새 작업 세션은 시작만으로 약 88k 토큰을 쓴다.
@@ -567,6 +796,62 @@ stamp 복사 결과(graft 를 쓸 때)와 세션을 연 방법이 보고에 있�
 - herdr ID 는 JSON 응답에서 읽는다. 짐작하지 않는다.
 - `blocked` 인 에이전트에는 답을 보내지 않는다. 사용자에게 먼저 묻는다.
   - 왜: `herdr --skill` 안내가 위 네 규칙을 정한다.
+
+## 닫기 전 기록
+
+창을 닫기 전에 한다. 관제 창 · 작업 세션 · 기획 트랙 · 시험 세션이 모두 이 절을 따른다.
+목표는 하나다. 다음 창이 대화 없이 파일만으로 이어받는다.
+작업 세션은 [work-session](../work-session/SKILL.md) 「종료 절차」에서 이 절을 부른다.
+
+1. 아래 세 가지를 기록 자리에 적는다.
+   - 결정: 이번 창에서 정한 것이다. 날짜 · 내용 · 근거를 한 줄로 적는다.
+   - 대기 질문: 사용자 답을 기다리는 질문이다. 질문과 선택지를 적는다.
+   - 미완료 백그라운드 위임: 결과가 아직 오지 않은 서브에이전트 · 백그라운드 셸이다.
+2. 미완료 백그라운드 위임마다 한 줄을 적는다. 칸: 맡긴 일 · 결과 자리(파일 경로) · 상태.
+   - 결과 자리가 없으면, `결과 자리 없음` 을 쓴다. 다음 창이 그 일을 다시 맡긴다.
+   - 파일을 고치는 위임이 도는 중이면, 창을 닫지 않는다. 끝난 뒤 1 단계부터 다시 한다.
+   - 왜(추론): 창을 닫으면 위임 결과가 대화로 돌아오지 않는다. 반쯤 고친 파일이 남을 수 있다.
+3. 세 가지가 모두 없으면, 사용자에게 「기록할 것 없음」이라고 알리고 닫는다.
+
+| 창 | 기록 자리 |
+| - | - |
+| 관제 창 | 공유 메모리의 자기 토픽 파일. 트랙 하나의 일이면, 그 트랙 진행 파일 경로를 함께 적는다 |
+| 작업 세션 · 기획 트랙 · 시험 세션 | 자기 진행 파일. 결정은 「결정 기록」, 대기 질문은 「종료 요약」 `사용자 결정 필요`, 위임은 「종료 요약」 `다음 확인 사항` |
+
+- 관제 창은 작업 세션이 열린 트랙의 진행 파일을 고치지 않는다.
+  - 왜(추론): 작업 세션과 같은 파일을 동시에 쓰게 된다.
+
+완료 기준: 세 가지마다 기록 자리에 줄이 있다. 또는 「기록할 것 없음」을 알렸다.
+
+### 공유 메모리 쓰기
+
+- 각 창이 공유 메모리에 쓴다. 단일 작성자 규칙은 없다.
+- 고칠 수 있는 곳은 둘이다. 자기 토픽 파일과 `MEMORY.md` 의 자기 줄이다.
+  - 자기 토픽 파일은 이 창의 트랙이나 판단을 다루는 파일이다. 없으면, 새로 만든다.
+  - 새 토픽 파일을 만들면, `MEMORY.md` 에 그 파일의 줄 하나를 더한다.
+- 다른 창의 토픽 파일과 `MEMORY.md` 줄은 고치지 않는다.
+- `MEMORY.md` 는 Edit 로만 고친다. Write 로 파일 전체를 다시 쓰지 않는다.
+  - 왜: 읽은 뒤 다른 창이 이 창의 고칠 줄을 바꿨으면, Edit 이 실패한다. 오류는 `File has been modified since read` 다.
+  - 다른 창이 다른 줄만 바꿨으면, Edit 은 성공한다. 다른 창의 변경은 파일에 남는다.
+  - Write 는 읽은 뒤 내용이 바뀌었으면, 바뀐 줄과 관계없이 실패한다. 오류는 Edit 과 같다.
+  - 근거(Edit 실패 · 성공): 2026-12-03 두 세션 시험. herdr 탭 2개에 Claude Code v2.1.335 세션 A · B 를 띄웠다.
+    - A · B 가 ASCII 3줄 임시 파일을 읽었다. A 의 첫째 줄 Edit 은 성공했다.
+    - B 의 같은 첫째 줄 Edit 은 `File has been modified since read` 로 실패했다. 파일은 바뀌지 않았다.
+    - B 가 다시 읽지 않고 둘째 줄을 Edit 했다. Edit 은 성공했다. A 의 첫째 줄 변경은 파일에 남았다.
+    - 이 성공의 도구 결과에 `the file had been modified on disk since you last read it` 안내가 붙었다.
+    - A 가 다시 읽지 않고 셋째 줄을 Edit 했다. Edit 은 성공했다. A 는 그 턴 시작에 변경 알림을 받았다.
+    - 미확인: 판정 원리. 고칠 줄(old_string)이 파일에 남아 있는지로 갈리는 것으로 보인다. 내부 코드는 보지 않았다.
+  - 근거(한 세션 시험 · mtime): 2026-12-03 한 세션 시험. Bash 로 다른 창의 쓰기를 흉내 냈다. mtime 만 바꾸면 Edit 은 성공했다.
+- Edit 이 실패하면, 파일을 다시 읽는다. 자기 줄만 다시 고친다.
+  - 근거: 2026-12-03 시험. 다시 읽은 뒤의 Edit 은 성공했다.
+- Edit 결과에 `modified on disk` 안내가 붙으면, 고친 내용이 앞뒤 줄에 기대는지 본다.
+  - 기대면, 파일을 다시 읽어 고친 줄을 확인한다. 기대지 않으면, 그대로 둔다.
+  - 왜: 이때 Edit 은 성공한다. 그러나 이 창은 다른 창의 변경을 모른다. 앞뒤 줄을 전제로 쓴 내용은 틀릴 수 있다.
+  - 근거: 위 두 세션 시험에서 B 의 둘째 줄 Edit 결과에 붙은 안내다.
+- 위치: `~/.claude/projects/` 아래 `memory/` 폴더다. 상위 폴더 이름은 FE 원본 폴더 경로로 만든다.
+  - 작업 세션도 이 폴더에 쓴다. 자기 워크트리 경로로 만든 메모리 폴더에 쓰지 않는다.
+  - 왜(추론): 워크트리 폴더의 메모리는 다른 창이 싣지 않는다.
+- 근거: 2026-12-03 관제 재설계 결정. 그 전에는 통합 세션만 공유 메모리를 썼다. 작업 창의 기록을 통합 세션이 옮기는 일이 병목이었다.
 
 ## 출력 읽는 법
 
@@ -581,6 +866,10 @@ stamp 복사 결과(graft 를 쓸 때)와 세션을 연 방법이 보고에 있�
 
 - 접미사는 폴더 이름 `<app>-web-<접미사>` 의 끝부분이다. 원본 폴더는 `(root)` 로 쓴다.
 - 접미사가 `plan-` 으로 시작하면 기획 트랙이다. 한 레포에만 워크트리가 있다.
+- 접미사가 `test-` 로 시작하면 시험 세션이다. 한 레포에만 워크트리가 있다.
+  - 시험 워크트리는 detached 이고 진행 파일이 커밋 전이다. 그래서 `DETACHED` · `DIRTY` 는 정상이다.
+- 개발 트랙 접미사는 `plan-` · `test-` 로 시작하지 않는다.
+  - 왜: 현황판이 그 행을 단일 레포 트랙으로 읽는다. 짝이 빠져도 `UNPAIRED` 를 붙이지 않는다(`isSingleRepoTrack`).
 - `same` 칸: `Y` = 브랜치 이름이 같다. `N` = 다르다. `-` = 비교할 수 없다(한쪽 없음 · detached).
 - 추적 안 됨 건수는 git 기본 모드로 센다. 새 폴더 하나는 1건이다.
 - ahead/behind 는 로컬에 있는 upstream ref 와 비교한 값이다. 스크립트는 fetch 하지 않는다.
@@ -590,6 +879,7 @@ stamp 복사 결과(graft 를 쓸 때)와 세션을 연 방법이 보고에 있�
 ### progress 줄
 
 - 그 쪽 워크트리의 `docs/plans/*.progress.md` 파일마다 한 줄이다. 파일이 없으면 줄도 없다.
+  - 시험 세션의 `<주제>.test.progress.md` 도 이 꼴에 맞는다.
 - 스크립트는 진행 파일을 git 이 아니라 파일 시스템에서 읽는다.
 - 스크립트는 `## 태스크` 절의 첫 표에서 `상태` 칸을 센다.
 - 상태 단어는 `완료` · `진행` · `막힘` · `대기` 넷이다. 끝 괄호는 무시한다(`막힘(승인 필요)` = 막힘).
@@ -611,7 +901,7 @@ stamp 복사 결과(graft 를 쓸 때)와 세션을 연 방법이 보고에 있�
 | 코드 | 뜻 | 판정 규칙 |
 | - | - | - |
 | `MISMATCH` | 짝의 브랜치 이름이 다르다 | 양쪽에 브랜치가 있고 이름이 다르면 |
-| `UNPAIRED` | 한쪽 레포에만 워크트리가 있다 | `UNPAIRED:web` 은 web 에만 있다. 접미사가 `plan-` 으로 시작하면 붙이지 않는다 |
+| `UNPAIRED` | 한쪽 레포에만 워크트리가 있다 | `UNPAIRED:web` 은 web 에만 있다. 접미사가 `plan-` · `test-` 로 시작하면 붙이지 않는다 |
 | `MISSING` | 워크트리 폴더가 없다 | git 이 prunable 로 표시하거나 폴더가 없으면. 그 쪽의 다른 플래그는 계산하지 않는다 |
 | `DETACHED` | HEAD 가 브랜치에 붙어 있지 않다 | detached 이면. 그 쪽은 `UNPUSHED` · `BEHIND` 를 계산하지 않는다 |
 | `DIRTY` | 미커밋 변경이 있다 | 수정 건수와 추적 안 됨 건수의 합이 0 보다 크면 |
@@ -621,17 +911,154 @@ stamp 복사 결과(graft 를 쓸 때)와 세션을 연 방법이 보고에 있�
 | `DECIDE` | 진행 파일에 사용자 결정 대기 태스크가 있다 | 그 쪽 진행 파일 하나라도 `decide` 가 1건 이상이면. `BLOCKED` 와 함께 붙는다 |
 | `OK` | 플래그가 없다 | 위 코드가 하나도 없으면 |
 
-플래그 순서는 위 표의 순서로 고정이다. 코드 정의는 `pair-status.mjs` 의 `FLAG_ORDER` · `sideFlags` · `rowFlags` · `isSingleRepoTrack` · `parseProgressTable` · `isPendingDecision` 에 있다.
+플래그 순서는 위 표의 순서로 고정이다. 코드 정의는 `pair-status.mjs` 의 `FLAG_ORDER` · `sideFlags` · `rowFlags` · `SINGLE_REPO_PREFIXES` · `isSingleRepoTrack` · `parseProgressTable` · `isPendingDecision` 에 있다.
+
+## 어떻게 띄우나 — 작업 현황 칸
+
+`track-board.mjs` 는 트랙 진행을 표 하나로 보인다. 사용자가 herdr 칸 하나에 띄워 두고 본다.
+
+- 값은 git · herdr · GitLab(선택)에서 읽는다. 세션의 자기 보고는 읽지 않는다.
+- 읽기 전용이다. git 쓰기와 GitLab 쓰기를 하지 않는다.
+- 근거: 2026-12-03 작업 현황 칸 결정. 원래 환경에서 한 결정이다.
+
+### 말이나 커맨드로 띄운다
+
+herdr 안의 창에서 「현황 칸 띄워 줘」라고 말한다. 또는 `/track-board` 를 부른다.
+커맨드는 `track-board.mjs --open` 을 1회 실행한다(`openBoard`).
+
+| 지금 상태 | `--open` 이 하는 일(`planOpen`) |
+| - | - |
+| 어느 칸에서 watch 가 돈다 | 그 탭으로 옮긴다. 탭 이름은 보지 않는다 |
+| `BOARD_TAB` 이름의 탭이 있다. 그 칸의 셸이 비어 있다 | 그 칸에서 watch 를 다시 실행한다 |
+| 위 둘에 맞지 않는다 | `BOARD_TAB` 이름의 탭을 새로 만들고 watch 를 실행한다 |
+
+- `--open` 은 Windows 에서만 돈다. 다른 OS 에서는 아래 「직접 실행 · 끄기」를 따른다.
+  - 왜: 칸에서 도는 프로그램을 PowerShell 로 OS 프로세스 표에서 읽는다(`readProcesses` · `descendants`).
+  - 왜: herdr `pane process-info` 는 칸에서 node 가 돌아도 셸만 보인다(2026-12-07 herdr 0.9.5 Windows 실측).
+- `BOARD_TAB` 탭에서 다른 프로그램이 돌면, 그 칸을 건드리지 않는다. 새 탭을 만든다.
+- Claude 세션이 있는 칸은 현황 칸으로 세지 않는다.
+- 새 탭은 원본 폴더의 작업공간에 만든다. web 을 먼저 찾고, 없으면 api 를 쓴다(`pickWorkspace`). watch 는 FE 원본 폴더에서 돈다.
+  - 왜: 트랙 작업공간은 트랙을 정리할 때 닫힌다. 그 안의 현황 칸도 같이 닫힌다.
+- 실패하면, `ERROR:` 한 줄을 쓰고 종료코드 1 로 끝난다.
+  - 예: herdr 밖이다(`HERDR_ENV` 가 `1` 이 아니다). herdr 가 없다. Windows 가 아니다.
+- 이미 도는 watch 는 스크립트를 갱신해도 옛 코드로 돈다. 새 코드를 쓰려면, Ctrl+C 로 끄고 다시 띄운다.
+
+### 직접 실행 · 끄기
+
+1. herdr 칸이나 터미널 하나를 연다.
+2. 아래 명령을 실행한다.
+   ```
+   node ~/.claude/skills/control-session/track-board.mjs --watch
+   ```
+   - 칸을 지우고 주기마다 표를 다시 그린다. 기본 주기는 `DEFAULT_WATCH_SEC` 다.
+   - 주기를 바꾸려면, 초를 뒤에 붙인다(`--watch 30`). 1 이상의 정수만 받는다(`parseArgs`).
+   - 다음 화면은 이번 화면의 시작 시각에서 주기만큼 뒤에 그린다.
+3. 끄려면, Ctrl+C 를 누른다.
+
+- 1회만 보려면, 인자 없이 실행한다. 표를 한 번 쓰고 끝난다.
+- 레포 자리는 `pair-status.mjs` 와 같은 설정에서 읽는다(`collectRows` · `findRepos`).
+- 인자가 틀리면, `ERROR: usage:` 줄을 쓰고 종료코드 1 로 끝난다.
+- 설정 `gitlab` 이 틀리면, `ERROR: settings gitlab:` 줄을 쓰고 종료코드 1 로 끝난다(`boardSettings`).
+- 표를 만들다 실패하면, 머리 줄 아래에 `ERROR:` 줄을 쓴다(`screen`). watch 는 다음 주기에 다시 읽는다.
+
+### 칸
+
+행은 워크트리 한 쪽(web 또는 api)이다. 짝마다 web 행을 먼저 쓴다. 워크트리가 없는 쪽은 행이 없다(`boardLines`).
+
+| 칸 | 값 | 다른 값 |
+| - | - | - |
+| 탭 이름 | 그 폴더에서 도는 herdr 세션의 탭 `label`. 탭이 여럿이면 `,` 로 잇는다 | `-`: herdr 를 읽지 못했다. 또는 그 폴더에 세션이 없다 |
+| 트랙 | 폴더 접미사. 원본 폴더는 `(root)` | - |
+| 레포 | `web` · `api` | - |
+| 브랜치 | 브랜치 이름 | `(detached <커밋 7자>)` |
+| 시작 | 워크트리 생성 시각(`MM-DD HH:mm`, 로컬 시각) | `-`: 원본 폴더다. 또는 시각을 읽지 못했다 |
+| 커밋/푸시 | 로컬 upstream ref 와 비교한 `+ahead/-behind` | `no-up` · `gone` · `-` 는 「출력 읽는 법」과 같다. `MISSING`: 폴더가 없다 |
+| MR | `<기본 브랜치>` 대상 최신 MR. `!<iid> <state>` 꼴 | `-`: MR 이 없다. `?`: GitLab 을 읽지 못했다. 또는 설정 `gitlab` 이 없다 |
+| 상태 | 아래 「상태」의 4단어 중 하나 | `-`: 폴더가 없다 |
+
+- 탭 이름은 세션 cwd 가 워크트리 경로와 같을 때만 맞는다(`tabLabelsByPath` · `tabCell`).
+  - 경로의 `\` · `/` · `\\?\` 꼴과 대소문자는 맞춘다(`normPath`).
+  - 하위 폴더에서 도는 세션은 맞지 않는다.
+- 시작은 워크트리 git 폴더(`git rev-parse --absolute-git-dir`)의 생성 시각이다.
+  - 그 시각이 없으면, 브랜치 reflog 의 가장 오래된 항목 시각을 쓴다(`startCell` · `parseReflogOldest`).
+  - 시작은 프로세스가 도는 동안 처음 한 번만 읽는다(`readStart`).
+- 첫 push 전에는 upstream 이 `origin/<기본 브랜치>` 일 수 있다. 그때 커밋/푸시 칸은 기본 브랜치와 비교한 값이다.
+  - 푸시 여부는 「상태」 칸으로 본다.
+- MR 은 이 브랜치에서 `<기본 브랜치>` 로 가는 MR 중 가장 최근에 갱신된 것이다(`pickMr`).
+
+### 상태
+
+위에서부터 처음 맞는 것을 쓴다(`judgeStatus`). 레포 쪽마다 따로 정한다.
+
+| 순서 | 상태 | 조건 |
+| - | - | - |
+| 1 | `끝` | 최신 MR 이 `merged` 다. MR 의 `sha` 가 로컬 브랜치 끝 커밋과 같다 |
+| 2 | `MR 열림` | 최신 MR 이 `opened` 다 |
+| 3 | `푸시됨` | `refs/remotes/origin/<브랜치>` 가 있다. 로컬 브랜치가 그 ref 보다 앞서지 않는다(`isPushed`) |
+| 4 | `진행` | 위 셋에 맞지 않는다 |
+
+- 푸시 판정은 upstream 이 아니라 `origin/<브랜치>` ref 로 한다.
+  - 왜: 첫 push 전 upstream 이 `origin/<기본 브랜치>` 다. 그 상태를 `푸시됨` 으로 세지 않는다.
+- 병합 뒤 로컬 브랜치에 커밋을 더하면, `끝` 이 아니다. MR `sha` 와 브랜치 끝이 달라진다.
+
+### 머리 줄
+
+표 위에 머리 줄 하나를 ASCII 로 쓴다. 꼴은 `headLine` 의 주석 예시에 있다.
+
+| 자리 | 뜻 |
+| - | - |
+| `refreshed` | 이 화면을 그린 시각 |
+| `every` | watch 주기(초). 1회 실행은 `once` 다 |
+| `gitlab` | GitLab 을 마지막으로 읽은 시각. 설정 `gitlab` 이 없으면 `-` 다 |
+| `FAILED(<레포>)` | 마지막 GitLab 읽기가 실패한 레포. `gitlab` 시각 뒤에 붙는다 |
+
+- 칸 값이 그대로여도 `refreshed` 시각은 화면마다 바뀐다. 그래서 다시 그려졌는지 눈으로 가린다.
+
+### 값의 출처와 부담
+
+| 값 | 출처 | 읽는 빈도 |
+| - | - | - |
+| 브랜치 · 커밋/푸시 · 상태의 푸시 판정 | 로컬 git. `git fetch` 를 하지 않는다 | 화면마다 |
+| 시작 | 로컬 git 폴더 생성 시각 · reflog | 처음 1회 |
+| 탭 이름 | `herdr tab list` · `herdr agent list` | 화면마다 |
+| MR · 상태의 `끝` · `MR 열림` | GitLab API GET(`glab api`, 설정의 `host` 를 `GITLAB_HOST` 로 준다). 설정 `gitlab` 이 있을 때만 | 프로젝트(web · api)당 1회, `GITLAB_INTERVAL_MS` 마다 |
+
+- 스크립트는 fetch 하지 않는다. 다른 곳의 push 는 사용자가 fetch 해야 표에 들어간다.
+  - 이 PC 의 워크트리에서 한 push 는 로컬 `origin/<브랜치>` ref 를 바꾼다. 그래서 다음 화면에 들어간다.
+- GitLab 호출은 `<기본 브랜치>` 대상 MR 목록의 첫 페이지만 읽는다(`mrQuery`). 브랜치는 로컬에서 맞춘다.
+- GitLab 읽기가 실패하면, 다음 `GITLAB_INTERVAL_MS` 주기까지 다시 부르지 않는다(`frame`).
+- herdr · glab 호출은 `RUN_TIMEOUT_MS` 가 지나면 실패로 센다(`run`).
+
+### 알려진 한계
+
+- GitLab 을 읽지 못하거나 설정 `gitlab` 이 없으면, MR 칸은 `?` 다. 상태는 git 만으로 정한다.
+  - 그래서 끝난 브랜치가 `푸시됨` 으로 보일 수 있다.
+- MR 원천은 GitLab 하나다. GitHub PR 은 읽지 않는다.
+- MR 목록 첫 페이지 밖의 MR 은 찾지 못한다. 그 행의 MR 칸은 `-` 다.
+  - 첫 페이지는 최근에 갱신된 MR 이다. 크기는 `mrQuery` 의 `per_page` 다.
+- 탭 이름 칸은 herdr 탭 `label` 이다. 탭 이름을 바꾸지 않으면, herdr 기본 숫자(`1` · `2`)가 나온다.
+  - 세션 제목(`terminal_title`)이나 agent 이름으로 대신하지 않는다.
+- git 호출에는 timeout 이 없다(`pair-status.mjs` 의 `git`). git 이 멈추면, watch 도 멈춘다.
+
+### 한글
+
+- 탭 `label` 은 변환 없이 UTF-8 그대로 쓴다. `pair-status.mjs` 의 ASCII 전용 출력과 다르다.
+- 표 정렬은 한글을 2칸으로 센다(`displayWidth`).
+- 근거: 2026-12-03 herdr 칸 실측. 한글 탭 이름이 깨지지 않았다. 정렬도 맞았다(사용자 눈검증).
 
 ## 파일
 
 | 파일 | 내용 |
 | - | - |
 | `pair-status.mjs` | 스크립트. 순수 함수(설정 · 파싱 · 짝 짓기 · 플래그 · 진행 파일 표)와 얇은 git · 파일 읽기 층 |
-| `pair-status.test.mjs` | 순수 함수 테스트. `node --test <경로>` 로 돌린다 |
+| `pair-status.test.mjs` | 순수 함수 테스트와 임시 레포 1건 실행 테스트. `node --test <경로>` 로 돌린다 |
+| `track-board.mjs` | 작업 현황 칸 스크립트. 순수 함수(설정 · 탭 이름 · 시작 · 상태 · 표 · `--open` 판정)와 얇은 git · herdr · glab · 프로세스 표 층. `pair-status.mjs` 의 `collectRows` · `findRepos` · `readSettingsFile` 을 쓴다 |
+| `track-board.test.mjs` | `track-board.mjs` 순수 함수 테스트. `node --test <경로>` 로 돌린다 |
+| `find-cwd.ps1` | Windows 전용. cwd 에 주어진 문자열이 든 프로세스를 나열한다. 읽기 전용. ASCII 전용 |
 | `session-kit.config.example.json` | 설정 예시. 복사해 `session-kit.config.json` 으로 쓴다 |
 
 스크립트를 고치면, 테스트를 돌리고 위 플래그 표와 「progress 줄」 절을 함께 고친다.
+`track-board.mjs` 를 고치면, 테스트를 돌리고 「어떻게 띄우나」 절을 함께 고친다.
 ````
 
 ### `skills/control-session/pair-status.mjs`
@@ -663,15 +1090,20 @@ export const DEFAULTS = {
 
 const CONFIG_KEYS = { workspace: 'SESSION_KIT_WORKSPACE', feRepo: 'SESSION_KIT_FE_REPO', beRepo: 'SESSION_KIT_BE_REPO' };
 
-/** Settings from env, then the JSON file, then DEFAULTS. A missing file is fine; a broken file is an error. */
-export function loadSettings(env = process.env) {
+/** The JSON settings file as an object: env SESSION_KIT_CONFIG, else next to this script. Missing -> {}; broken -> error. */
+export function readSettingsFile(env = process.env) {
   const file = env.SESSION_KIT_CONFIG || path.join(path.dirname(fileURLToPath(import.meta.url)), 'session-kit.config.json');
-  let fromFile = {};
   try {
-    fromFile = JSON.parse(readFileSync(file, 'utf8'));
+    return JSON.parse(readFileSync(file, 'utf8'));
   } catch (err) {
     if (err.code !== 'ENOENT') throw new Error(`settings file ${file}: ${err.message}`);
+    return {};
   }
+}
+
+/** Settings from env, then the JSON file, then DEFAULTS. A missing file is fine; a broken file is an error. */
+export function loadSettings(env = process.env) {
+  const fromFile = readSettingsFile(env);
   const out = {};
   for (const [key, envName] of Object.entries(CONFIG_KEYS)) out[key] = env[envName] || fromFile[key] || DEFAULTS[key];
   return out;
@@ -688,12 +1120,12 @@ export function repoPaths(settings) {
 // Fixed flag order in output. Row-level codes first, then side-level codes.
 export const FLAG_ORDER = ['MISMATCH', 'UNPAIRED', 'MISSING', 'DETACHED', 'DIRTY', 'UNPUSHED', 'BEHIND', 'BLOCKED', 'DECIDE'];
 
-// Folder suffix prefix of a planning track: one repo only, so no UNPAIRED.
-export const PLAN_PREFIX = 'plan-';
+// Folder suffix prefixes of single-repo tracks (planning track, test session): one repo only, so no UNPAIRED.
+export const SINGLE_REPO_PREFIXES = ['plan-', 'test-'];
 
-/** True when the suffix names a single-repo planning track (`plan-<topic>`). */
+/** True when the suffix names a single-repo track (`plan-<topic>` or `test-<topic>`). */
 export function isSingleRepoTrack(suffix) {
-  return suffix.startsWith(PLAN_PREFIX);
+  return SINGLE_REPO_PREFIXES.some((prefix) => suffix.startsWith(prefix));
 }
 
 /** True when a task row is a pending user decision: status blocked and task cell starts with `D<number>`. */
@@ -823,7 +1255,7 @@ export function parseStatusV2(text) {
   return st;
 }
 
-const isMissing = (side) => side.prunable || side.exists === false;
+export const isMissing = (side) => side.prunable || side.exists === false;
 
 /**
  * Flags for one side. `side` = worktree entry merged with status fields
@@ -868,7 +1300,7 @@ export function rowFlags(row) {
   return out.length ? out : ['OK'];
 }
 
-function upstreamText(side) {
+export function upstreamText(side) {
   if (side.detached) return '-';
   if (side.ahead !== null) return `+${side.ahead}/-${side.behind}`;
   return side.upstream ? 'gone' : 'no-up';
@@ -900,7 +1332,7 @@ export function formatReport(rows, counts) {
 
 // ---- thin git layer ----
 
-function git(cwd, args) {
+export function git(cwd, args) {
   return new Promise((resolve, reject) => {
     execFile('git', ['-C', cwd, ...args], {
       windowsHide: true,
@@ -942,8 +1374,14 @@ async function enrich(wt) {
   return { ...side, ...parseStatusV2(status), date: date.trim(), progress };
 }
 
-async function main() {
-  const repos = repoPaths(loadSettings());
+/** Main repo folders { web, api } from the settings. */
+export async function findRepos() {
+  return repoPaths(loadSettings());
+}
+
+/** Worktrees of both repos, enriched and paired -> { rows, counts: { web, api } }. */
+export async function collectRows() {
+  const repos = await findRepos();
   const [webText, apiText] = await Promise.all([
     git(repos.web, ['worktree', 'list', '--porcelain']),
     git(repos.api, ['worktree', 'list', '--porcelain']),
@@ -954,8 +1392,12 @@ async function main() {
     Promise.all(webList.map(enrich)),
     Promise.all(apiList.map(enrich)),
   ]);
-  const rows = pairWorktrees(webSides, apiSides);
-  console.log(formatReport(rows, { web: webList.length, api: apiList.length }));
+  return { rows: pairWorktrees(webSides, apiSides), counts: { web: webList.length, api: apiList.length } };
+}
+
+async function main() {
+  const { rows, counts } = await collectRows();
+  console.log(formatReport(rows, counts));
 }
 
 const invoked = process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase();
@@ -974,9 +1416,11 @@ if (invoked) {
 ```js
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   parseWorktreePorcelain, suffixOf, pairWorktrees, parseStatusV2,
   sideFlags, sameBranch, rowFlags, formatSide,
@@ -1307,6 +1751,73 @@ test('rowFlags: root and other suffixes still get UNPAIRED', () => {
   assert.deepEqual(rowFlags({ suffix: 'planner', web: clean(), api: null }), ['UNPAIRED:web']);
 });
 
+// ---- test session: test- suffix is single-repo too (detached worktree, uncommitted progress file) ----
+
+test('isSingleRepoTrack: a suffix that starts with test- is single-repo', () => {
+  assert.equal(isSingleRepoTrack('test-login'), true);
+  assert.equal(isSingleRepoTrack('test-a-b'), true);
+  assert.equal(isSingleRepoTrack('test'), false);
+  assert.equal(isSingleRepoTrack('testsession'), false);
+  assert.equal(isSingleRepoTrack('x-test-a'), false);
+  assert.equal(isSingleRepoTrack('dev-x'), false);
+});
+
+test('rowFlags: test- row on one side has no UNPAIRED, DETACHED and DIRTY stay', () => {
+  const detached = { branch: null, detached: true, upstream: null, ahead: 0, behind: 0 };
+  assert.deepEqual(rowFlags({ suffix: 'test-login', web: clean({ ...detached, untracked: 1 }), api: null }), ['DETACHED:web', 'DIRTY:web']);
+  assert.deepEqual(rowFlags({ suffix: 'test-login', web: null, api: clean({ ...detached }) }), ['DETACHED:api']);
+});
+
+test('rowFlags: suffixes other than plan- and test- still get UNPAIRED', () => {
+  assert.deepEqual(rowFlags({ suffix: 'testsession', web: null, api: clean({ branch: 'chore/x' }) }), ['UNPAIRED:api']);
+  assert.deepEqual(rowFlags({ suffix: 'x-test-a', web: clean(), api: null }), ['UNPAIRED:web']);
+  assert.deepEqual(rowFlags({ suffix: 'dev-x', web: clean(), api: null }), ['UNPAIRED:web']);
+});
+
+// readProgress is not exported, so this runs the script itself against a throwaway local repo pair
+// (temp dir, `git init` + worktree only; no remote, no network). Settings come from env, not a file.
+test('report: test session progress file <topic>.test.progress.md is listed as a progress line', () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'pair-status-'));
+  const gitIn = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args],
+    { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  try {
+    for (const name of ['shop-web', 'shop-api']) {
+      const repo = path.join(root, name);
+      mkdirSync(repo);
+      gitIn(repo, 'init', '-q');
+      gitIn(repo, 'commit', '-q', '--allow-empty', '--no-verify', '-m', 'init');
+    }
+    // Test session worktree: detached, progress file never committed.
+    const testWt = path.join(root, 'shop-api-test-login');
+    gitIn(path.join(root, 'shop-api'), 'worktree', 'add', '-q', '--detach', testWt);
+    const plans = path.join(testWt, 'docs', 'plans');
+    mkdirSync(plans, { recursive: true });
+    writeFileSync(path.join(plans, 'login.test.progress.md'), progressDoc([taskRow('T1', '완료'), taskRow('T2', '진행')]));
+    writeFileSync(path.join(plans, 'login.md'), '# 계획 문서는 진행 파일이 아니다\n');
+
+    const script = fileURLToPath(new URL('./pair-status.mjs', import.meta.url));
+    const env = {
+      ...process.env,
+      SESSION_KIT_CONFIG: path.join(root, 'none.json'),
+      SESSION_KIT_WORKSPACE: root,
+      SESSION_KIT_FE_REPO: 'shop-web',
+      SESSION_KIT_BE_REPO: 'shop-api',
+    };
+    const out = execFileSync(process.execPath, [script], { cwd: testWt, env, encoding: 'utf8', windowsHide: true });
+    const lines = out.split(/\r?\n/);
+    const progressLines = lines.filter((l) => /^\s+progress: /.test(l));
+    // 기대값 출처: 의도(시험 세션 진행 파일도 `.progress.md` 로 끝나므로 진행 파일로 읽힌다) — T1 완료 + T2 진행 = done 1/2, doing 1.
+    assert.deepEqual(progressLines, ['    progress: login.test.progress.md done 1/2, doing 1, blocked 0, waiting 0, decide 0']);
+    // The line sits under the api side of the test-login row: detached, 0 modified, 1 untracked (docs/), no upstream.
+    const at = lines.indexOf(progressLines[0]);
+    assert.match(lines[at - 1], /^ {2}api: \(detached [0-9a-f]{7}\) 0\/1 - \d{4}-\d{2}-\d{2}$/);
+    assert.equal(lines[at - 3], 'test-login same=- DETACHED:api,DIRTY:api');
+    assert.equal(lines[at - 2], '  web: -');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('isPendingDecision: blocked status and task cell D<number>', () => {
   assert.equal(isPendingDecision('D1 시간 단위', 'blocked'), true);
   assert.equal(isPendingDecision('D12', 'blocked'), true);
@@ -1369,8 +1880,945 @@ test('sideFlags + rowFlags: DECIDE when any parsed file has decide > 0, after BL
 {
   "workspace": "C:/work",
   "feRepo": "myapp-web",
-  "beRepo": "myapp-api"
+  "beRepo": "myapp-api",
+  "baseBranch": "develop"
 }
+```
+
+### `skills/control-session/track-board.mjs`
+
+설치 자리: ~/.claude/skills/control-session/track-board.mjs
+
+```js
+#!/usr/bin/env node
+// Track board: one line per worktree side (web / api) with herdr tab label, start time, push state, MR and status.
+// Read-only: local git through pair-status (no fetch), `herdr tab list` / `herdr agent list`, GitLab GET through `glab api` (optional).
+// Exception: `--open` creates or focuses a herdr tab and starts the watch in it.
+// Pure functions are exported; git, herdr, glab and file-system calls live in the outer layer only.
+//
+// Settings: the same JSON file as pair-status.mjs (`readSettingsFile`). Optional keys read here:
+//   "baseBranch": "develop"                                          the branch MRs go to
+//   "gitlab": { "host": "<gitlab host>", "projects": { "web": <id>, "api": <id> } }   omit -> MR cells stay ?
+import { execFile } from 'node:child_process';
+import { stat } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { collectRows, findRepos, git, isMissing, readSettingsFile, upstreamText } from './pair-status.mjs';
+
+const DEFAULT_BASE_BRANCH = 'develop';
+const GITLAB_INTERVAL_MS = 60 * 1000;
+const DEFAULT_WATCH_SEC = 15;
+const RUN_TIMEOUT_MS = 20 * 1000;
+const OPEN_WAIT_MS = 15 * 1000;
+
+export const STATUS = { doing: '진행', pushed: '푸시됨', mrOpen: 'MR 열림', done: '끝' };
+export const HEADER = ['탭 이름', '트랙', '레포', '브랜치', '시작', '커밋/푸시', 'MR', '상태'];
+
+// ---- settings ----
+
+/**
+ * Settings file object -> { baseBranch, gitlab }. gitlab is null when the key is absent (no MR source).
+ * A `gitlab` key without host, projects.web and projects.api is an error, so a typo does not hide every MR.
+ */
+export function boardSettings(file) {
+  const baseBranch = typeof file.baseBranch === 'string' && file.baseBranch ? file.baseBranch : DEFAULT_BASE_BRANCH;
+  if (file.gitlab === undefined || file.gitlab === null) return { baseBranch, gitlab: null };
+  const g = file.gitlab;
+  const has = (v) => (typeof v === 'string' && v !== '') || Number.isInteger(v);
+  if (!has(g.host) || !g.projects || !has(g.projects.web) || !has(g.projects.api)) {
+    throw new Error('settings gitlab: needs "host" and "projects": { "web", "api" }');
+  }
+  return { baseBranch, gitlab: { host: g.host, projects: { web: String(g.projects.web), api: String(g.projects.api) } } };
+}
+
+/** GitLab API path tail: MRs to the base branch, latest updated first, first page only. */
+export function mrQuery(baseBranch) {
+  return `merge_requests?state=all&target_branch=${encodeURIComponent(baseBranch)}&order_by=updated_at&per_page=100`;
+}
+
+// ---- herdr tab label ----
+
+/** Path -> compare key: `\\?\` prefix dropped, backslashes to slashes, trailing slash dropped, lower case. */
+export function normPath(p) {
+  return String(p).replace(/^(\\\\|\/\/)\?(\\|\/)/, '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+}
+
+/**
+ * `herdr tab list` and `herdr agent list` stdout -> Map(normPath(agent cwd) -> [tab label, ...]).
+ * The agent row gives cwd and tab_id; the tab row with that tab_id gives the label. One tab is listed once per path.
+ * Returns null when either text is not herdr list JSON.
+ */
+export function tabLabelsByPath(tabText, agentText) {
+  let tabs;
+  let agents;
+  try {
+    tabs = JSON.parse(tabText).result.tabs;
+    agents = JSON.parse(agentText).result.agents;
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(tabs) || !Array.isArray(agents)) return null;
+  const labelOf = new Map(tabs.map((t) => [t.tab_id, t.label]));
+  const seen = new Map();
+  for (const a of agents) {
+    if (!a.cwd || !labelOf.has(a.tab_id)) continue;
+    const key = normPath(a.cwd);
+    if (!seen.has(key)) seen.set(key, new Map());
+    seen.get(key).set(a.tab_id, labelOf.get(a.tab_id));
+  }
+  return new Map([...seen].map(([key, byTab]) => [key, [...byTab.values()]]));
+}
+
+/** Tab cell of one worktree path. '-' when herdr was not read (null) or no session runs in that path. */
+export function tabCell(labels, wtPath) {
+  const list = labels && labels.get(normPath(wtPath));
+  return list ? list.join(',') : '-';
+}
+
+// ---- start time ----
+
+const validDate = (d) => d instanceof Date && d.getTime() > 0;
+const pad2 = (n) => String(n).padStart(2, '0');
+
+/** Local time as `MM-DD HH:mm`. */
+export function formatTime(d) {
+  return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+/** `git reflog show --date=unix --format=%gd <ref>` -> Date of the last (oldest) entry, or null. */
+export function parseReflogOldest(text) {
+  const lines = String(text).split(/\r?\n/).filter((l) => l.trim() !== '');
+  const m = lines.length ? /@\{(\d+)\}\s*$/.exec(lines[lines.length - 1]) : null;
+  return m ? new Date(Number(m[1]) * 1000) : null;
+}
+
+/**
+ * Start cell. Original folder (root) -> '-'. Else the worktree admin folder birthtime,
+ * else the oldest reflog entry of the branch, else '-'.
+ */
+export function startCell({ root, adminBirth, reflogOldest }) {
+  if (root) return '-';
+  if (validDate(adminBirth)) return formatTime(adminBirth);
+  if (validDate(reflogOldest)) return formatTime(reflogOldest);
+  return '-';
+}
+
+// ---- push, MR, status ----
+
+/**
+ * Pushed when refs/remotes/origin/<branch> exists (`origin.sha`) and the local branch is not ahead of it.
+ * The upstream of `git status` is not used: before the first push it is origin/develop.
+ */
+export function isPushed(origin) {
+  return Boolean(origin && origin.sha) && origin.ahead === 0;
+}
+
+/**
+ * GitLab MR list -> the latest MR (updated_at, then iid) from `branch` to `base`.
+ * null when there is none or no branch; undefined when the list is unknown (null: GitLab failed or not set).
+ */
+export function pickMr(mrs, branch, base = DEFAULT_BASE_BRANCH) {
+  if (!branch) return null;
+  if (!Array.isArray(mrs)) return undefined;
+  const mine = mrs.filter((m) => m.source_branch === branch && m.target_branch === base);
+  mine.sort((a, b) => (a.updated_at === b.updated_at ? b.iid - a.iid : a.updated_at < b.updated_at ? 1 : -1));
+  return mine[0] || null;
+}
+
+/** MR cell: '?' unknown, '-' none, else `!<iid> <state>`. */
+export function mrCell(mr) {
+  if (mr === undefined) return '?';
+  if (mr === null) return '-';
+  return `!${mr.iid} ${mr.state}`;
+}
+
+/**
+ * Status of one side, first match wins: merged MR whose sha is the local branch tip -> 끝,
+ * opened MR -> MR 열림, pushed to origin/<branch> -> 푸시됨, else 진행.
+ */
+export function judgeStatus(side, origin, mr) {
+  if (mr && mr.state === 'merged' && mr.sha === side.head) return STATUS.done;
+  if (mr && mr.state === 'opened') return STATUS.mrOpen;
+  if (isPushed(origin)) return STATUS.pushed;
+  return STATUS.doing;
+}
+
+// ---- table ----
+
+const WIDE = /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]/;
+
+/** Terminal columns of a string: East Asian wide characters take 2. */
+export function displayWidth(s) {
+  let w = 0;
+  for (const ch of String(s)) w += WIDE.test(ch) ? 2 : 1;
+  return w;
+}
+
+/**
+ * pair-status rows + facts -> table lines (cells in HEADER order), web side before api side, absent sides skipped.
+ * facts = { tabs: Map|null, mrs: { web, api } (MR list or null), sides: Map(path -> { origin, start }), baseBranch }.
+ */
+export function boardLines(rows, facts) {
+  const lines = [];
+  for (const row of rows) {
+    for (const repo of ['web', 'api']) {
+      const side = row[repo];
+      if (!side) continue;
+      const f = facts.sides.get(side.path) || {};
+      const missing = isMissing(side);
+      const mr = missing ? null : pickMr(facts.mrs[repo], side.branch, facts.baseBranch);
+      lines.push([
+        tabCell(facts.tabs, side.path),
+        row.suffix === '' ? '(root)' : row.suffix,
+        repo,
+        side.branch || `(detached ${String(side.head || '').slice(0, 7)})`,
+        f.start || '-',
+        missing ? 'MISSING' : upstreamText(side),
+        mrCell(mr),
+        missing ? '-' : judgeStatus(side, f.origin, mr),
+      ]);
+    }
+  }
+  return lines;
+}
+
+/** Header + separator + lines, columns padded by display width and joined by two spaces. */
+export function renderTable(header, lines) {
+  const all = [header, ...lines];
+  const widths = header.map((_, i) => Math.max(...all.map((l) => displayWidth(l[i]))));
+  const fmt = (cells) => cells.map((c, i) => (i === cells.length - 1 ? c : c + ' '.repeat(widths[i] - displayWidth(c))))
+    .join('  ').trimEnd();
+  return [fmt(header), widths.map((w) => '-'.repeat(w)).join('  '), ...lines.map(fmt)].join('\n');
+}
+
+/** Local time as `HH:MM:SS`. */
+export function formatClock(d) {
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
+
+/**
+ * Head line above the table (ASCII only), so a redraw shows even when no cell changed.
+ * refreshed: Date of this frame. watchSec: null for one run. gitlabAt: Date of the last GitLab read, null before any or when not set.
+ * gitlabFailed: repos ('web' / 'api') whose last read failed.
+ * Example: `track-board | refreshed 17:42:15 | every 15s | gitlab 17:41:30 FAILED(api)`.
+ */
+export function headLine({ refreshed, watchSec, gitlabAt, gitlabFailed }) {
+  const every = watchSec === null ? 'once' : `every ${watchSec}s`;
+  let gitlab = '-';
+  if (gitlabAt) gitlab = formatClock(gitlabAt) + (gitlabFailed.length ? ` FAILED(${gitlabFailed.join(',')})` : '');
+  return `track-board | refreshed ${formatClock(refreshed)} | ${every} | gitlab ${gitlab}`;
+}
+
+/**
+ * CLI args -> { watchSec }: null for one run, seconds for `--watch [sec]` (default 15); or { open: true } for `--open`.
+ * Throws on anything else.
+ */
+export function parseArgs(argv) {
+  if (argv.length === 0) return { watchSec: null };
+  if (argv[0] === '--open' && argv.length === 1) return { open: true };
+  if (argv[0] === '--watch' && argv.length <= 2) {
+    if (argv.length === 1) return { watchSec: DEFAULT_WATCH_SEC };
+    if (/^[1-9]\d*$/.test(argv[1])) return { watchSec: Number(argv[1]) };
+  }
+  throw new Error(`usage: track-board.mjs [--watch [seconds] | --open] (got: ${argv.join(' ')})`);
+}
+
+// ---- --open: the board pane ----
+
+export const BOARD_TAB = '현황 칸';
+
+/** Process table rows { pid, ppid, name, cmdline } below `rootPid`, nearest first. The root is not included. */
+export function descendants(procs, rootPid) {
+  const found = [];
+  const seen = new Set([rootPid]);
+  for (let level = [rootPid]; level.length;) {
+    const next = procs.filter((p) => level.includes(p.ppid) && !seen.has(p.pid));
+    next.forEach((p) => seen.add(p.pid));
+    found.push(...next);
+    level = next.map((p) => p.pid);
+  }
+  return found;
+}
+
+const isWatch = (p) => /^node(\.exe)?$/i.test(p.name) && /(^|[\s"'\\/])track-board\.mjs["']?\s+--watch(\s|$)/.test(p.cmdline || '');
+
+/**
+ * herdr panes -> what `--open` does. pane = { paneId, tabId, label (of its tab), agent (a coding agent holds it), procs (below its shell) }.
+ * A pane whose shell runs the watch -> focus, whatever its tab is called. Else an idle shell in a BOARD_TAB tab -> rerun. Else create.
+ * An agent's pane is never the board: a watch below it runs in the background, not on screen.
+ */
+export function planOpen(panes) {
+  const shells = panes.filter((p) => !p.agent);
+  const live = shells.find((p) => p.procs.some(isWatch));
+  if (live) return { action: 'focus', tabId: live.tabId };
+  const idle = shells.find((p) => p.label === BOARD_TAB && p.procs.length === 0);
+  if (idle) return { action: 'rerun', tabId: idle.tabId, paneId: idle.paneId };
+  return { action: 'create' };
+}
+
+/**
+ * herdr workspace id for a new board tab: the one of the original web folder, else of the original api folder, else null.
+ * A track's own workspace is not used: it is closed together with its worktree, and the board would close with it.
+ */
+export function pickWorkspace(workspaces, repos) {
+  for (const root of [repos.web, repos.api]) {
+    const hit = workspaces.find((w) => w.worktree && normPath(w.worktree.checkout_path) === normPath(root));
+    if (hit) return hit.workspace_id;
+  }
+  return null;
+}
+
+/** Command line for the pane shell. This form reads the same in PowerShell and bash. */
+export function boardCommand(cwd, script) {
+  return `cd "${cwd}"; node "${script}" --watch`;
+}
+
+// ---- thin I/O layer ----
+
+function run(cmd, args, env) {
+  return new Promise((resolve, reject) => {
+    // timeout: a hung herdr or glab must not stop the watch loop; the call then counts as failed.
+    execFile(cmd, args, { windowsHide: true, timeout: RUN_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024, env: env || process.env }, (err, stdout) => {
+      if (err) reject(err);
+      else resolve(stdout);
+    });
+  });
+}
+
+async function readTabs() {
+  try {
+    const [tabText, agentText] = await Promise.all([run('herdr', ['tab', 'list']), run('herdr', ['agent', 'list'])]);
+    return tabLabelsByPath(tabText, agentText);
+  } catch {
+    return null;
+  }
+}
+
+async function readMrs(host, project, query) {
+  try {
+    const list = JSON.parse(await run('glab', ['api', `projects/${project}/${query}`], { ...process.env, GITLAB_HOST: host }));
+    return Array.isArray(list) ? list : null;
+  } catch {
+    return null;
+  }
+}
+
+/** { sha, ahead } of refs/remotes/origin/<branch> against refs/heads/<branch>; sha null when that ref is absent. */
+async function readOrigin(side) {
+  if (!side.branch || isMissing(side)) return { sha: null, ahead: null };
+  const ref = `refs/remotes/origin/${side.branch}`;
+  const out = await git(side.path, ['for-each-ref', '--format=%(refname) %(objectname)', ref]);
+  const hit = out.split(/\r?\n/).map((l) => l.split(' ')).find(([name]) => name === ref);
+  if (!hit) return { sha: null, ahead: null };
+  if (hit[1] === side.head) return { sha: hit[1], ahead: 0 };
+  const n = await git(side.path, ['rev-list', '--count', `${ref}..refs/heads/${side.branch}`]);
+  return { sha: hit[1], ahead: Number(n.trim()) };
+}
+
+const startCache = new Map();
+
+async function readStart(side, root) {
+  if (root || isMissing(side)) return '-';
+  const key = `${side.path}\n${side.branch}`;
+  if (!startCache.has(key)) {
+    let adminBirth = null;
+    let reflogOldest = null;
+    try {
+      adminBirth = (await stat((await git(side.path, ['rev-parse', '--absolute-git-dir'])).trim())).birthtime;
+    } catch { /* fall back to reflog */ }
+    if (!validDate(adminBirth) && side.branch) {
+      try {
+        reflogOldest = parseReflogOldest(await git(side.path, ['reflog', 'show', '--date=unix', '--format=%gd', `refs/heads/${side.branch}`]));
+      } catch { /* start stays '-' */ }
+    }
+    startCache.set(key, startCell({ root: false, adminBirth, reflogOldest }));
+  }
+  return startCache.get(key);
+}
+
+async function frame(state, now, settings) {
+  if (settings.gitlab && now - state.gitlabAt >= GITLAB_INTERVAL_MS) {
+    state.gitlabAt = now;
+    const { host, projects } = settings.gitlab;
+    const query = mrQuery(settings.baseBranch);
+    const [web, api] = await Promise.all([readMrs(host, projects.web, query), readMrs(host, projects.api, query)]);
+    state.mrs = { web, api };
+    state.gitlabFailed = ['web', 'api'].filter((r) => state.mrs[r] === null);
+  }
+  const [{ rows }, tabs] = await Promise.all([collectRows(), readTabs()]);
+  const sides = new Map();
+  await Promise.all(rows.flatMap((row) => ['web', 'api'].filter((r) => row[r]).map(async (r) => {
+    const side = row[r];
+    const [origin, start] = await Promise.all([readOrigin(side), readStart(side, row.suffix === '')]);
+    sides.set(side.path, { origin, start });
+  })));
+  return renderTable(HEADER, boardLines(rows, { tabs, mrs: state.mrs, sides, baseBranch: settings.baseBranch }));
+}
+
+/** Head line + table of one frame. A failed frame still gets the head line, with the error under it. */
+async function screen(state, watchSec, now, settings) {
+  let body;
+  try {
+    body = await frame(state, now, settings);
+  } catch (err) {
+    body = `ERROR: ${err.message}`;
+  }
+  const gitlabAt = Number.isFinite(state.gitlabAt) ? new Date(state.gitlabAt) : null;
+  return `${headLine({ refreshed: new Date(now), watchSec, gitlabAt, gitlabFailed: state.gitlabFailed })}\n${body}`;
+}
+
+/** `herdr <args>` -> `result` of its JSON, or null when it prints nothing. */
+async function herdr(...args) {
+  const out = await run('herdr', args);
+  return out.trim() === '' ? null : JSON.parse(out).result;
+}
+
+// herdr `pane process-info` names only the shell while node runs in it (0.9.5 on Windows), so the OS table tells what runs.
+const PROCESS_TABLE = '[Console]::OutputEncoding = [Text.Encoding]::UTF8; '
+  + 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine | ConvertTo-Json -Compress';
+
+async function readProcesses() {
+  const rows = JSON.parse(await run('powershell', ['-NoProfile', '-NonInteractive', '-Command', PROCESS_TABLE]));
+  return rows.map((r) => ({ pid: r.ProcessId, ppid: r.ParentProcessId, name: r.Name, cmdline: r.CommandLine }));
+}
+
+async function readPanes() {
+  const [{ tabs }, { panes }, procs] = await Promise.all([herdr('tab', 'list'), herdr('pane', 'list'), readProcesses()]);
+  const labelOf = new Map(tabs.map((t) => [t.tab_id, t.label]));
+  return Promise.all(panes.map(async (p) => {
+    const { process_info: info } = await herdr('pane', 'process-info', '--pane', p.pane_id);
+    return {
+      paneId: p.pane_id, tabId: p.tab_id, label: labelOf.get(p.tab_id), agent: Boolean(p.agent), procs: descendants(procs, info.shell_pid),
+    };
+  }));
+}
+
+/** Start the watch in an idle pane and wait until its process shows, so that the next `--open` finds it. */
+async function startBoard(paneId, cwd) {
+  const self = fileURLToPath(import.meta.url).replace(/\\/g, '/');
+  await herdr('pane', 'run', paneId, boardCommand(cwd, self));
+  // Not `pane wait-output`: on a rerun the last frame of the dead watch is still on screen and would match.
+  const deadline = Date.now() + OPEN_WAIT_MS;
+  while (planOpen(await readPanes()).action !== 'focus') {
+    if (Date.now() > deadline) throw new Error(`the watch did not start in pane ${paneId}`);
+  }
+}
+
+/** `--open`: one board pane for the user. Returns the line to print. */
+async function openBoard() {
+  if (process.env.HERDR_ENV !== '1') throw new Error('not inside herdr (HERDR_ENV is not 1)');
+  // readProcesses reads the process table with PowerShell. Elsewhere, run --watch in a pane by hand.
+  if (process.platform !== 'win32') throw new Error('--open runs on Windows only; run --watch in a herdr pane by hand');
+  const repos = await findRepos();
+  const plan = planOpen(await readPanes());
+  if (plan.action === 'focus') {
+    await herdr('tab', 'focus', plan.tabId);
+    return `현황 칸이 이미 떠 있다. 그 탭으로 옮겼다(${plan.tabId}).`;
+  }
+  if (plan.action === 'rerun') {
+    await herdr('tab', 'focus', plan.tabId);
+    await startBoard(plan.paneId, repos.web);
+    return `현황 칸 탭에서 다시 실행했다(${plan.tabId}).`;
+  }
+  const workspace = pickWorkspace((await herdr('workspace', 'list')).workspaces, repos);
+  const made = await herdr('tab', 'create', ...(workspace ? ['--workspace', workspace] : []), '--cwd', repos.web, '--label', BOARD_TAB, '--focus');
+  await startBoard(made.root_pane.pane_id, repos.web);
+  return `현황 칸 탭을 새로 띄웠다(${made.tab.tab_id}).`;
+}
+
+async function main() {
+  const { open, watchSec } = parseArgs(process.argv.slice(2));
+  if (open) {
+    try {
+      console.log(await openBoard());
+    } catch (err) {
+      // execFile messages carry the command's stderr on further lines; --open reports one line.
+      throw new Error(err.message.trim().replace(/\s*[\r\n]+\s*/g, ' '));
+    }
+    return;
+  }
+  const settings = boardSettings(readSettingsFile());
+  const state = { gitlabAt: -Infinity, gitlabFailed: [], mrs: { web: null, api: null } };
+  if (watchSec === null) {
+    console.log(await screen(state, null, Date.now(), settings));
+    return;
+  }
+  for (;;) {
+    const started = Date.now();
+    const text = await screen(state, watchSec, started, settings);
+    process.stdout.write(`\x1b[2J\x1b[3J\x1b[H${text}\n`);
+    // Fixed rate: the next frame starts watchSec after this one started, not after it ended.
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, watchSec * 1000 - (Date.now() - started))));
+  }
+}
+
+const invoked = process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase();
+if (invoked) {
+  main().then(() => process.exit(0), (err) => {
+    console.log(`ERROR: ${err.message}`);
+    process.exit(1);
+  });
+}
+```
+
+### `skills/control-session/track-board.test.mjs`
+
+설치 자리: ~/.claude/skills/control-session/track-board.test.mjs
+
+```js
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  normPath, tabLabelsByPath, tabCell, formatTime, parseReflogOldest, startCell,
+  isPushed, pickMr, mrCell, judgeStatus, displayWidth, boardLines, renderTable, parseArgs,
+  formatClock, headLine, BOARD_TAB, descendants, planOpen, pickWorkspace, boardCommand, boardSettings, mrQuery,
+} from './track-board.mjs';
+
+// ---- settings: optional baseBranch and gitlab keys of session-kit.config.json ----
+
+test('boardSettings: no keys -> base develop, no MR source', () => {
+  assert.deepEqual(boardSettings({}), { baseBranch: 'develop', gitlab: null });
+  assert.deepEqual(boardSettings({ workspace: '/ws', gitlab: null }), { baseBranch: 'develop', gitlab: null });
+});
+
+test('boardSettings: baseBranch and gitlab read; project ids become strings', () => {
+  const s = boardSettings({ baseBranch: 'main', gitlab: { host: 'gitlab.example.com', projects: { web: 12, api: 'group%2Fshop-api' } } });
+  assert.deepEqual(s, { baseBranch: 'main', gitlab: { host: 'gitlab.example.com', projects: { web: '12', api: 'group%2Fshop-api' } } });
+});
+
+test('boardSettings: a gitlab key without host or both projects throws', () => {
+  assert.throws(() => boardSettings({ gitlab: {} }), /settings gitlab/);
+  assert.throws(() => boardSettings({ gitlab: { host: 'h', projects: { web: 1 } } }), /settings gitlab/);
+  assert.throws(() => boardSettings({ gitlab: { projects: { web: 1, api: 2 } } }), /settings gitlab/);
+  assert.throws(() => boardSettings({ gitlab: 'h' }), /settings gitlab/);
+});
+
+test('mrQuery: target branch is the base branch, URL-encoded', () => {
+  assert.equal(mrQuery('develop'), 'merge_requests?state=all&target_branch=develop&order_by=updated_at&per_page=100');
+  assert.equal(mrQuery('release/1'), 'merge_requests?state=all&target_branch=release%2F1&order_by=updated_at&per_page=100');
+});
+
+// ---- fixtures: herdr 0.9.5 list JSON shape (one line, result.tabs / result.agents). Paths and ids are fake. ----
+
+const tabJson = (tabs) => JSON.stringify({ id: 'cli:tab:list', result: { tabs, type: 'tab_list' } });
+const agentJson = (agents) => JSON.stringify({ id: 'cli:agent:list', result: { agents, type: 'agent_list' } });
+const tab = (tab_id, label) => ({ agent_status: 'idle', focused: false, label, number: 1, pane_count: 1, tab_id, workspace_id: tab_id.split(':')[0] });
+const agent = (tab_id, cwd, extra = {}) => ({
+  agent: 'claude', agent_status: 'idle', cwd, focused: false, pane_id: `${tab_id}:p1`, tab_id,
+  terminal_title: '✳ 세션 제목은 쓰지 않는다', terminal_title_stripped: '세션 제목은 쓰지 않는다', workspace_id: tab_id.split(':')[0], ...extra,
+});
+
+// ---- tab label matching ----
+
+test('tab match: backslash, forward slash and \\\\?\\ cwd forms, any letter case, find the worktree path', () => {
+  const labels = tabLabelsByPath(
+    tabJson([tab('wA:t1', 'alpha'), tab('wB:t1', 'beta'), tab('wC:t1', 'gamma')]),
+    agentJson([
+      agent('wA:t1', 'C:\\Work\\myapp-api-alpha'),
+      agent('wB:t1', 'C:/Work/myapp-web-beta'),
+      agent('wC:t1', '\\\\?\\C:\\Work\\myapp-web-gamma'),
+    ]),
+  );
+  // git worktree list gives forward slashes; herdr gives any of the three forms.
+  assert.equal(tabCell(labels, 'C:/Work/myapp-api-alpha'), 'alpha');
+  assert.equal(tabCell(labels, 'c:/work/MYAPP-WEB-BETA'), 'beta');
+  assert.equal(tabCell(labels, 'C:/Work/myapp-web-gamma'), 'gamma');
+  assert.equal(tabCell(labels, 'C:\\Work\\myapp-web-gamma\\'), 'gamma');
+});
+
+test('normPath: the three forms give one key', () => {
+  const key = 'c:/x/y';
+  assert.equal(normPath('C:\\x\\y'), key);
+  assert.equal(normPath('C:/x/y'), key);
+  assert.equal(normPath('\\\\?\\C:\\x\\y'), key);
+});
+
+test('tab match: the label is the tab label, not the session title', () => {
+  const labels = tabLabelsByPath(tabJson([tab('wA:t1', '작업 현황 칸')]), agentJson([agent('wA:t1', 'C:\\w\\myapp-api')]));
+  assert.equal(tabCell(labels, 'C:/w/myapp-api'), '작업 현황 칸');
+});
+
+test('tab match: a worktree with no herdr session -> -', () => {
+  const labels = tabLabelsByPath(tabJson([tab('wA:t1', '1')]), agentJson([agent('wA:t1', 'C:\\w\\myapp-api')]));
+  assert.equal(tabCell(labels, 'C:/w/myapp-api-other'), '-');
+});
+
+test('tab match: herdr not read (null) or not herdr JSON -> every cell -', () => {
+  assert.equal(tabCell(null, 'C:/w/myapp-api'), '-');
+  assert.equal(tabLabelsByPath('herdr: command not found', agentJson([])), null);
+  assert.equal(tabLabelsByPath(tabJson([]), '{"id":"cli:agent:list","result":{}}'), null);
+});
+
+test('tab match: two agents in one tab give one label; two tabs on one path give both', () => {
+  const labels = tabLabelsByPath(
+    tabJson([tab('wA:t1', '1'), tab('wB:t1', '1'), tab('wB:t2', '2')]),
+    agentJson([
+      agent('wA:t1', 'C:\\w\\infra'), agent('wA:t1', 'C:\\w\\infra'),
+      agent('wB:t1', 'C:\\w\\myapp-web'), agent('wB:t2', 'C:\\w\\myapp-web'),
+    ]),
+  );
+  assert.equal(tabCell(labels, 'C:/w/infra'), '1');
+  assert.equal(tabCell(labels, 'C:/w/myapp-web'), '1,2');
+});
+
+test('tab match: an agent whose tab_id is not in the tab list is skipped', () => {
+  const labels = tabLabelsByPath(tabJson([tab('wA:t1', '1')]), agentJson([agent('wZ:t9', 'C:\\w\\gone')]));
+  assert.equal(tabCell(labels, 'C:/w/gone'), '-');
+});
+
+// ---- start time ----
+
+test('formatTime: local MM-DD HH:mm', () => {
+  assert.equal(formatTime(new Date(2026, 11, 3, 17, 11, 56)), '12-03 17:11');
+  assert.equal(formatTime(new Date(2026, 0, 5, 9, 4, 0)), '01-05 09:04');
+});
+
+test('startCell: original folder (root) row -> - even when times exist', () => {
+  assert.equal(startCell({ root: true, adminBirth: new Date(2026, 9, 1, 11, 22), reflogOldest: new Date(2026, 9, 1, 11, 22) }), '-');
+});
+
+test('startCell: admin folder birthtime first, then reflog, then -', () => {
+  const birth = new Date(2026, 10, 13, 17, 9, 55);
+  const reflog = new Date(2026, 10, 12, 8, 0, 0);
+  assert.equal(startCell({ root: false, adminBirth: birth, reflogOldest: reflog }), '11-13 17:09');
+  assert.equal(startCell({ root: false, adminBirth: null, reflogOldest: reflog }), '11-12 08:00');
+  // birthtime 0 (file system without birthtime) counts as absent
+  assert.equal(startCell({ root: false, adminBirth: new Date(0), reflogOldest: reflog }), '11-12 08:00');
+  assert.equal(startCell({ root: false, adminBirth: null, reflogOldest: null }), '-');
+});
+
+test('parseReflogOldest: last line is the oldest entry (branch creation); empty -> null', () => {
+  const text = 'chore/x@{1796290000}\nchore/x@{1796286000}\nchore/x@{1796285516}\n';
+  assert.deepEqual(parseReflogOldest(text), new Date(1796285516 * 1000));
+  assert.equal(parseReflogOldest(''), null);
+});
+
+// ---- push and status ----
+
+const HEAD = 'a'.repeat(40);
+const OTHER = 'b'.repeat(40);
+const side = (extra = {}) => ({
+  path: 'C:/w/myapp-api-x', branch: 'feat/x', head: HEAD, detached: false, prunable: false, exists: true,
+  modified: 0, untracked: 0, upstream: 'origin/feat/x', ahead: 0, behind: 0, ...extra,
+});
+const mrOf = (iid, state, sha, extra = {}) => ({
+  iid, state, sha, source_branch: 'feat/x', target_branch: 'develop', updated_at: '2026-12-01T10:00:00.000Z', ...extra,
+});
+
+test('status: local commits not on origin/<branch> -> 진행', () => {
+  assert.equal(judgeStatus(side({ ahead: 2 }), { sha: OTHER, ahead: 2 }, null), '진행');
+});
+
+test('status: origin/<branch> exists and local is not ahead -> 푸시됨', () => {
+  assert.equal(judgeStatus(side(), { sha: HEAD, ahead: 0 }, null), '푸시됨');
+});
+
+test('status: opened MR -> MR 열림', () => {
+  assert.equal(judgeStatus(side(), { sha: HEAD, ahead: 0 }, mrOf(14, 'opened', HEAD)), 'MR 열림');
+});
+
+test('status: merged MR whose sha is the local tip -> 끝', () => {
+  assert.equal(judgeStatus(side(), { sha: HEAD, ahead: 0 }, mrOf(52, 'merged', HEAD)), '끝');
+});
+
+test('status: merged MR but local tip moved on -> not 끝', () => {
+  // new local commits after the merge, not pushed
+  assert.equal(judgeStatus(side({ ahead: 1 }), { sha: OTHER, ahead: 1 }, mrOf(52, 'merged', OTHER)), '진행');
+  // new commits pushed, no new MR yet
+  assert.equal(judgeStatus(side(), { sha: HEAD, ahead: 0 }, mrOf(52, 'merged', OTHER)), '푸시됨');
+});
+
+test('status: upstream is only origin/develop (before first push) -> not pushed', () => {
+  const beforePush = side({ upstream: 'origin/develop', ahead: 0, behind: 0 });
+  assert.equal(isPushed({ sha: null, ahead: null }), false);
+  assert.equal(judgeStatus(beforePush, { sha: null, ahead: null }, null), '진행');
+});
+
+test('status: GitLab unknown (undefined MR) falls back to git only', () => {
+  assert.equal(judgeStatus(side(), { sha: HEAD, ahead: 0 }, undefined), '푸시됨');
+});
+
+// ---- MR pick ----
+
+test('pickMr: latest develop MR of the branch; other branch and other target ignored', () => {
+  const mrs = [
+    mrOf(60, 'opened', HEAD, { source_branch: 'feat/y' }),
+    mrOf(59, 'merged', HEAD, { target_branch: 'master', updated_at: '2026-12-03T00:00:00.000Z' }),
+    mrOf(40, 'merged', OTHER, { updated_at: '2026-11-01T00:00:00.000Z' }),
+    mrOf(45, 'opened', HEAD, { updated_at: '2026-12-02T00:00:00.000Z' }),
+  ];
+  assert.deepEqual(pickMr(mrs, 'feat/x'), mrs[3]);
+});
+
+test('pickMr: another base branch picks MRs to that branch only', () => {
+  const mrs = [mrOf(3, 'merged', HEAD, { target_branch: 'main' }), mrOf(4, 'opened', HEAD)];
+  assert.deepEqual(pickMr(mrs, 'feat/x', 'main'), mrs[0]);
+  assert.deepEqual(pickMr(mrs, 'feat/x'), mrs[1]);
+});
+
+test('pickMr: same updated_at -> higher iid', () => {
+  const mrs = [mrOf(7, 'closed', HEAD), mrOf(9, 'opened', HEAD)];
+  assert.deepEqual(pickMr(mrs, 'feat/x'), mrs[1]);
+});
+
+test('pickMr + mrCell: none -> -, GitLab failed -> ?, found -> !iid state', () => {
+  assert.equal(pickMr([], 'feat/x'), null);
+  assert.equal(mrCell(pickMr([], 'feat/x')), '-');
+  assert.equal(pickMr(null, 'feat/x'), undefined);
+  assert.equal(mrCell(pickMr(null, 'feat/x')), '?');
+  assert.equal(mrCell(mrOf(52, 'merged', HEAD)), '!52 merged');
+  assert.equal(pickMr(null, null), null); // detached: no branch, no MR
+});
+
+// ---- table ----
+
+test('displayWidth: Hangul takes two columns', () => {
+  assert.equal(displayWidth('abc'), 3);
+  assert.equal(displayWidth('끝'), 2);
+  assert.equal(displayWidth('MR 열림'), 7);
+});
+
+test('renderTable: columns line up by display width; last column not padded', () => {
+  const out = renderTable(['탭', 'b'], [['작업 칸', 'x'], ['1', 'yy']]);
+  assert.equal(out, ['탭       b', '-------  --', '작업 칸  x', '1        yy'].join('\n'));
+});
+
+test('boardLines: one line per present side, web before api, cells in header order', () => {
+  const rows = [
+    { suffix: '', web: side({ path: 'C:/w/myapp-web', branch: 'develop', upstream: 'origin/develop' }), api: null },
+    {
+      suffix: 'x',
+      web: side({ path: 'C:/w/myapp-web-x' }),
+      api: side({ path: 'C:/w/myapp-api-x', ahead: null, upstream: null }),
+    },
+    { suffix: 'gone', web: side({ path: 'C:/w/myapp-web-gone', prunable: true }), api: null },
+  ];
+  const facts = {
+    tabs: tabLabelsByPath(tabJson([tab('wA:t1', '2')]), agentJson([agent('wA:t1', 'C:\\w\\myapp-api-x')])),
+    mrs: { web: [mrOf(14, 'opened', HEAD)], api: null },
+    sides: new Map([
+      ['C:/w/myapp-web', { origin: { sha: HEAD, ahead: 0 }, start: '-' }],
+      ['C:/w/myapp-web-x', { origin: { sha: HEAD, ahead: 0 }, start: '12-01 09:00' }],
+      ['C:/w/myapp-api-x', { origin: { sha: null, ahead: null }, start: '12-01 09:01' }],
+    ]),
+  };
+  assert.deepEqual(boardLines(rows, facts), [
+    ['-', '(root)', 'web', 'develop', '-', '+0/-0', '-', '푸시됨'],
+    ['-', 'x', 'web', 'feat/x', '12-01 09:00', '+0/-0', '!14 opened', 'MR 열림'],
+    ['2', 'x', 'api', 'feat/x', '12-01 09:01', 'no-up', '?', '진행'],
+    ['-', 'gone', 'web', 'feat/x', '-', 'MISSING', '-', '-'],
+  ]);
+});
+
+// ---- head line ----
+
+test('formatClock: local HH:MM:SS, two digits each', () => {
+  assert.equal(formatClock(new Date(2026, 11, 3, 17, 42, 15)), '17:42:15');
+  assert.equal(formatClock(new Date(2026, 0, 5, 9, 4, 7)), '09:04:07');
+});
+
+test('headLine: watch run shows refresh time, interval and last GitLab read time', () => {
+  const out = headLine({
+    refreshed: new Date(2026, 11, 3, 17, 42, 15), watchSec: 15, gitlabAt: new Date(2026, 11, 3, 17, 41, 30), gitlabFailed: [],
+  });
+  assert.equal(out, 'track-board | refreshed 17:42:15 | every 15s | gitlab 17:41:30');
+});
+
+test('headLine: failed GitLab read is marked with the failed repos', () => {
+  const at = new Date(2026, 11, 3, 17, 41, 30);
+  const base = { refreshed: new Date(2026, 11, 3, 17, 42, 15), watchSec: 15, gitlabAt: at };
+  assert.equal(headLine({ ...base, gitlabFailed: ['api'] }), 'track-board | refreshed 17:42:15 | every 15s | gitlab 17:41:30 FAILED(api)');
+  assert.equal(headLine({ ...base, gitlabFailed: ['web', 'api'] }), 'track-board | refreshed 17:42:15 | every 15s | gitlab 17:41:30 FAILED(web,api)');
+});
+
+test('headLine: one run says once; no GitLab read yet -> gitlab -', () => {
+  const out = headLine({ refreshed: new Date(2026, 11, 3, 8, 0, 5), watchSec: null, gitlabAt: null, gitlabFailed: [] });
+  assert.equal(out, 'track-board | refreshed 08:00:05 | once | gitlab -');
+});
+
+test('headLine: ASCII only, so herdr panes show it without width problems', () => {
+  const out = headLine({ refreshed: new Date(), watchSec: 3, gitlabAt: new Date(), gitlabFailed: ['web'] });
+  assert.equal(/^[\x20-\x7e]*$/.test(out), true);
+});
+
+// ---- CLI args ----
+
+test('parseArgs: none -> one run; --watch -> 15 s; --watch N -> N s; anything else throws', () => {
+  assert.deepEqual(parseArgs([]), { watchSec: null });
+  assert.deepEqual(parseArgs(['--watch']), { watchSec: 15 });
+  assert.deepEqual(parseArgs(['--watch', '30']), { watchSec: 30 });
+  assert.throws(() => parseArgs(['--watch', '0']));
+  assert.throws(() => parseArgs(['--watch', 'x']));
+  assert.throws(() => parseArgs(['--fetch']));
+});
+
+test('parseArgs: --open alone asks for the board pane; --open with anything else throws', () => {
+  assert.deepEqual(parseArgs(['--open']), { open: true });
+  assert.throws(() => parseArgs(['--open', '30']));
+  assert.throws(() => parseArgs(['--watch', '--open']));
+});
+
+// ---- --open: which pane becomes the board ----
+
+const proc = (pid, ppid, name, cmdline) => ({ pid, ppid, name, cmdline });
+const watchProc = proc(900, 100, 'node.exe', '"C:\\n\\node.exe" C:/w/myapp-api/skills/control-session/track-board.mjs --watch');
+const otherProc = proc(901, 100, 'vim.exe', 'vim notes.txt');
+/** One herdr pane as planOpen takes it; by default an idle shell in a tab with the herdr default label. */
+const pane = (paneId, extra = {}) => ({ paneId, tabId: `t-${paneId}`, label: '1', agent: false, procs: [], ...extra });
+
+test('board tab name is 현황 칸', () => {
+  assert.equal(BOARD_TAB, '현황 칸');
+});
+
+test('planOpen: no pane at all, or only unrelated panes -> create', () => {
+  assert.deepEqual(planOpen([]), { action: 'create' });
+  assert.deepEqual(planOpen([pane('a'), pane('b', { procs: [otherProc] }), pane('c', { agent: true })]), { action: 'create' });
+});
+
+test('planOpen: the tab name must match exactly -> an idle shell or an agent in a tab that only contains it is never used', () => {
+  for (const label of ['작업 현황 칸', '현황 칸 2', '현황칸', '1']) {
+    assert.deepEqual(planOpen([pane('a', { label })]), { action: 'create' }, label);
+  }
+  assert.deepEqual(planOpen([pane('a', { label: '작업 현황 칸', agent: true })]), { action: 'create' });
+});
+
+test('planOpen: a running watch is focused whatever its tab is called (started by hand)', () => {
+  assert.deepEqual(planOpen([pane('a'), pane('b', { label: 'x', procs: [watchProc] })]), { action: 'focus', tabId: 't-b' });
+});
+
+test('planOpen: a hand-started watch counts in each command form', () => {
+  for (const cmdline of [
+    'node skills/control-session/track-board.mjs --watch',
+    '"C:\\Program Files\\nodejs\\node.exe" "C:\\a b\\track-board.mjs" --watch 30',
+    'node track-board.mjs --watch 3',
+  ]) {
+    assert.deepEqual(planOpen([pane('a', { procs: [proc(1, 100, 'node.exe', cmdline)] })]), { action: 'focus', tabId: 't-a' }, cmdline);
+  }
+});
+
+test('planOpen: not a watch -> another node script, a one-run or --open board, a test file, a shell that only names the watch', () => {
+  for (const p of [
+    proc(1, 100, 'node.exe', 'node server.mjs --watch'),
+    proc(1, 100, 'node.exe', 'node track-board.mjs'),
+    proc(1, 100, 'node.exe', 'node track-board.mjs --open'),
+    proc(1, 100, 'node.exe', 'node my-track-board.mjs --watch'),
+    proc(1, 100, 'node.exe', 'node --test --watch track-board.test.mjs'),
+    proc(1, 100, 'bash.exe', 'bash -c "node track-board.mjs --watch"'),
+    proc(1, 100, 'node.exe', null),
+  ]) {
+    assert.deepEqual(planOpen([pane('a', { procs: [p] })]), { action: 'create' }, String(p.cmdline));
+  }
+});
+
+test('planOpen: 현황 칸 tab whose watch died (idle shell) -> rerun in that pane', () => {
+  assert.deepEqual(planOpen([pane('a'), pane('b', { label: BOARD_TAB })]), { action: 'rerun', tabId: 't-b', paneId: 'b' });
+});
+
+test('planOpen: 현황 칸 tab where another program or an agent runs -> left alone, create', () => {
+  assert.deepEqual(planOpen([pane('a', { label: BOARD_TAB, procs: [otherProc] })]), { action: 'create' });
+  assert.deepEqual(planOpen([pane('a', { label: BOARD_TAB, agent: true })]), { action: 'create' });
+});
+
+test('planOpen: a watch that an agent runs in the background is not on screen -> not focused', () => {
+  assert.deepEqual(planOpen([pane('a', { agent: true, procs: [proc(1, 100, 'claude.exe', 'claude'), watchProc] })]), { action: 'create' });
+});
+
+test('planOpen: several tabs -> a running watch wins over a dead 현황 칸 tab, in either order', () => {
+  const dead = pane('dead', { label: BOARD_TAB });
+  const live = pane('live', { label: 'x', procs: [watchProc] });
+  assert.deepEqual(planOpen([dead, live]), { action: 'focus', tabId: 't-live' });
+  assert.deepEqual(planOpen([live, dead]), { action: 'focus', tabId: 't-live' });
+});
+
+test('planOpen: several 현황 칸 tabs -> the busy one is skipped, the idle one is rerun', () => {
+  const busy = pane('busy', { label: BOARD_TAB, procs: [otherProc] });
+  const idle = pane('idle', { label: BOARD_TAB });
+  assert.deepEqual(planOpen([busy, idle]), { action: 'rerun', tabId: 't-idle', paneId: 'idle' });
+});
+
+test('descendants: children and grandchildren of the pane shell, not the shell itself or its siblings', () => {
+  const table = [
+    proc(100, 1, 'powershell.exe', 'powershell'), proc(200, 1, 'powershell.exe', 'powershell'),
+    proc(110, 100, 'bash.exe', 'bash'), proc(111, 110, 'node.exe', 'node x'), proc(210, 200, 'vim.exe', 'vim'),
+  ];
+  assert.deepEqual(descendants(table, 100).map((p) => p.pid), [110, 111]);
+  assert.deepEqual(descendants(table, 111), []);
+});
+
+test('descendants: pid 0 is its own parent in the Windows table -> still ends', () => {
+  assert.deepEqual(descendants([proc(0, 0, 'System Idle Process', null), proc(4, 0, 'System', null)], 0).map((p) => p.pid), [4]);
+});
+
+// ---- --open: where the board runs ----
+
+test('pickWorkspace: the workspace of an original folder, web before api, never the one of a worktree', () => {
+  const ws = (workspace_id, checkout_path) => ({ workspace_id, label: 'x', ...(checkout_path ? { worktree: { checkout_path } } : {}) });
+  const repos = { web: 'C:/w/myapp-web', api: 'C:/w/myapp-api' };
+  const track = ws('wT', 'C:/w/myapp-api-x');
+  const api = ws('wB', '\\\\?\\C:\\w\\myapp-api');
+  const web = ws('wA', '\\\\?\\C:\\w\\myapp-web');
+  assert.equal(pickWorkspace([track, ws('wN'), api, web], repos), 'wA');
+  assert.equal(pickWorkspace([track, api], repos), 'wB');
+  assert.equal(pickWorkspace([track, ws('wN')], repos), null);
+});
+
+test('boardCommand: goes to the original folder, then runs the absolute script path with --watch, quoted for blanks', () => {
+  assert.equal(
+    boardCommand('C:/w x/myapp-web', 'C:/a b/track-board.mjs'),
+    'cd "C:/w x/myapp-web"; node "C:/a b/track-board.mjs" --watch',
+  );
+});
+```
+
+### `skills/control-session/find-cwd.ps1`
+
+설치 자리: ~/.claude/skills/control-session/find-cwd.ps1 (선택, Windows 만)
+
+```powershell
+# Lists processes whose current directory contains $Needle (read-only).
+# Use when a worktree folder will not delete (Device or resource busy).
+# ASCII only: PowerShell 5.1 reads BOM-less .ps1 as ANSI.
+param([Parameter(Mandatory=$true)][string]$Needle)
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class CwdReader {
+  [StructLayout(LayoutKind.Sequential)]
+  struct PBI { public IntPtr r1; public IntPtr Peb; public IntPtr r2a; public IntPtr r2b; public IntPtr Pid; public IntPtr r3; }
+  [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(IntPtr h, int c, ref PBI p, int l, out int rl);
+  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(int a, bool i, int pid);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("kernel32.dll")] static extern bool ReadProcessMemory(IntPtr h, IntPtr a, byte[] b, int s, out IntPtr r);
+  [DllImport("kernel32.dll")] static extern bool IsWow64Process(IntPtr h, out bool w);
+  public static string Get(int pid) {
+    IntPtr h = OpenProcess(0x0410, false, pid);
+    if (h == IntPtr.Zero) return null;
+    try {
+      bool wow; IsWow64Process(h, out wow); if (wow) return "(32bit)";
+      PBI p = new PBI(); int rl;
+      if (NtQueryInformationProcess(h, 0, ref p, Marshal.SizeOf(p), out rl) != 0) return null;
+      byte[] b = new byte[8]; IntPtr r;
+      if (!ReadProcessMemory(h, p.Peb + 0x20, b, 8, out r)) return null;
+      IntPtr pp = (IntPtr)BitConverter.ToInt64(b, 0);
+      byte[] us = new byte[16];
+      if (!ReadProcessMemory(h, pp + 0x38, us, 16, out r)) return null;
+      int len = BitConverter.ToUInt16(us, 0);
+      IntPtr buf = (IntPtr)BitConverter.ToInt64(us, 8);
+      byte[] s = new byte[len];
+      if (!ReadProcessMemory(h, buf, s, len, out r)) return null;
+      return System.Text.Encoding.Unicode.GetString(s);
+    } finally { CloseHandle(h); }
+  }
+}
+'@
+$denied = 0
+foreach ($p in Get-Process) {
+  $cwd = $null
+  try { $cwd = [CwdReader]::Get($p.Id) } catch {}
+  if ($null -eq $cwd) { $denied++ ; continue }
+  if ($cwd -like "*$Needle*") { "{0} {1} cwd={2}" -f $p.Id, $p.ProcessName, $cwd }
+}
+"unreadable=$denied total=$((Get-Process).Count)"
 ```
 
 ### `skills/work-session/SKILL.md`
@@ -1380,20 +2828,23 @@ test('sideFlags + rowFlags: DECIDE when any parsed file has decide > 0, after BL
 ````markdown
 ---
 name: work-session
-description: 작업 세션 시작·종료 절차 — 짝 워크트리 하나에서 트랙 하나를 맡고, 기록은 자기 진행 파일에만 쓴다. 기획 트랙(plan- 워크트리에서 기획 문서 작성)도 맡는다. 트리거 — "작업 세션 시작", "작업 세션 종료", "트랙 시작", "트랙 마무리", "이 워크트리에서 작업", "기획 트랙", "기획 문서 작성".
+description: 작업 세션 시작·종료 절차 — 짝 워크트리 하나에서 트랙 하나를 맡고, 기록은 자기 진행 파일에 쓴다. 종료 때 닫기 전 기록을 한다. 기획 트랙(plan- 워크트리에서 기획 문서 작성)과 시험 세션(test- 워크트리에서 커밋 없는 시험)도 맡는다. 트리거 — "작업 세션 시작", "작업 세션 종료", "트랙 시작", "트랙 마무리", "이 워크트리에서 작업", "기획 트랙", "기획 문서 작성", "시험 세션 시작", "시험 세션 종료".
 ---
 
 # 작업 세션
 
 작업 세션은 짝 워크트리 하나에서 트랙 하나만 맡는다.
-통합 세션([control-session](../control-session/SKILL.md))이 트랙을 열고, 진행 파일을 모은다.
-작업 세션의 기록 자리는 자기 진행 파일 하나다.
+통합 세션(관제 창, [control-session](../control-session/SKILL.md))이 트랙을 열고 정리한다.
+작업 세션은 관제를 하지 않는다. 다른 트랙 현황은 `/pair-status` 커맨드로 보기만 한다.
+작업 세션의 기록 자리는 자기 진행 파일이다. 공유 메모리는 자기 토픽 파일과 `MEMORY.md` 의 자기 줄만 고친다.
 폴더 접미사가 `plan-` 으로 시작하면 기획 트랙이다. 아래 「기획 트랙」 절도 따른다.
-이름(`<WORKSPACE>` · `<app>-web` · `<app>-api` · `<접미사>`)의 뜻은 control-session 「이름과 설정」 절을 따른다.
+폴더 접미사가 `test-` 로 시작하면 시험 세션이다. 아래 「시험 세션」 절도 따른다.
+이름(`<WORKSPACE>` · `<app>-web` · `<app>-api` · `<접미사>` · `<기본 브랜치>`)의 뜻은 control-session 「이름과 설정」 절을 따른다.
 
 ## 시작 절차
 
 통합 세션이 herdr 로 연 세션이면, 첫 지시가 「작업 세션 시작」으로 온다.
+그 뒤의 지시는 사용자가 이 창에 직접 한다. 통합 세션은 지시를 중계하지 않는다.
 
 1. 현황판 스크립트를 1회 실행한다.
    ```
@@ -1434,9 +2885,14 @@ description: 작업 세션 시작·종료 절차 — 짝 워크트리 하나에�
 - 태스크 상태가 바뀌면, 「태스크」 표의 `상태` 칸을 고친다.
   - 상태 단어는 `대기` · `진행` · `완료` · `막힘` 넷만 쓴다. 끝 괄호는 붙여도 된다(`막힘(승인 필요)`).
   - 왜: 현황판 스크립트가 이 칸을 센다. 네 단어 밖이면 그 파일은 `unparsed` 가 된다(`pair-status.mjs` 의 `parseProgressTable`).
-- 기록 거리는 자기 진행 파일에만 쓴다.
-  - 공유 메모리(`MEMORY.md` · 이어받기 메모)는 통합 세션이 쓴다.
-  - 왜: 측정 중에 다른 세션이 `MEMORY.md` 를 바꿨다.
+- 기록 거리는 자기 진행 파일에 쓴다.
+  - 결정은 정한 즉시 「결정 기록」 절에 적는다.
+  - 왜: 창을 언제 닫아도, 다음 창이 파일로 이어받는다.
+  - 공유 메모리는 자기 토픽 파일과 `MEMORY.md` 의 자기 줄만 고친다.
+  - 규칙 본문은 control-session 「닫기 전 기록」 「공유 메모리 쓰기」 절이다.
+- 다른 트랙 현황이 필요하면, `/pair-status` 로 본다.
+  - 띄워 두는 현황 표는 control-session 「어떻게 띄우나」 절을 본다.
+  - 작업 세션은 다른 트랙을 열거나 정리하지 않는다. 그 일은 통합 세션(관제 창)이 한다.
 - 실행 자원은 아래 표를 따른다. 「동시 실행」은 작업 세션 전체에서 센다.
 
   | 대상 | 동시 실행 | 조건 |
@@ -1457,6 +2913,10 @@ description: 작업 세션 시작·종료 절차 — 짝 워크트리 하나에�
   - 미확인: e2e 가 고정 테스트 데이터를 쓰는지 확인하지 않았으면, 「모르면 1개」가 기본이다.
   - Gradle 데몬을 쓰면, 데몬은 PID 를 지정해서 정리한다. `gradlew --stop` 은 쓰지 않는다.
     - 왜: `gradlew --stop` 은 계정의 데몬을 모두 끈다. 다른 워크트리의 서버까지 내려간다.
+- 보고 언어를 정했으면, 보고 · 진행 파일 · 커밋 메시지를 그 언어로 쓴다. 기획 트랙과 시험 세션도 같다.
+  - 서브에이전트가 다른 언어로 보고해도, 정한 언어로 옮겨 보고한다.
+  - 서브에이전트에 맡기는 프롬프트에 보고 언어를 적는다.
+  - 왜: 2026-12-01~02 작업 세션이 정한 언어 밖으로 보고했다. 서브에이전트 보고 뒤와 컨텍스트 130k 를 넘은 후반이었다.
 
 ## 종료 절차
 
@@ -1469,13 +2929,101 @@ description: 작업 세션 시작·종료 절차 — 짝 워크트리 하나에�
    - 템플릿 항목(완료 · 막힘 · 미착수 · 변경 파일 · 남은 레드 · 사용자 결정 필요)을 채운다.
    - `다음 확인 사항` 항목을 더한다.
    - `문서 갱신 필요` 항목을 더한다. 필요 없으면 `없음` 을 쓴다.
-5. 공유 메모리는 열지 않고 종료한다.
-6. 사용자에게 알린다: 「통합 세션이 진행 파일을 모은다.」 진행 파일 경로를 함께 적는다.
+5. 「닫기 전 기록」을 한다. 결정 · 대기 질문 · 미완료 백그라운드 위임을 진행 파일에 적는다.
+   - 절차와 기록 자리는 control-session 「닫기 전 기록」 절이다.
+   - 공유 메모리에 남길 사실이 있으면, 자기 토픽 파일과 `MEMORY.md` 의 자기 줄만 고친다.
+6. 작업 브랜치를 푸시했으면, 아래 「기본 브랜치 병합」 절을 따른다.
+7. 사용자에게 진행 파일 경로를 알린다. 이 창은 그 뒤 언제든 닫아도 된다.
 
 완료 기준: 완료 조건마다 충족 여부가 있다. 「종료 요약」에 다음 확인 사항과 문서 갱신 필요 여부가 있다.
+「닫기 전 기록」의 세 가지가 진행 파일에 있거나, 「기록할 것 없음」을 알렸다.
 
-이어받기 명령(예: `/handoff`)은 통합 세션용이다. 작업 세션은 이 종료 절차를 쓴다.
-왜: 이어받기 명령은 공유 메모리 `MEMORY.md` 인덱스를 고친다.
+이어받기 명령(예: `/handoff`)이 있으면, 작업 세션은 그 명령 대신 이 종료 절차를 쓴다.
+왜: 이어받기 명령은 공유 메모리 전체를 정리한다. 작업 세션은 자기 줄만 고친다. 분기 조각은 키트 `snippets/handoff-worktree-branch.md` 다.
+
+## 기본 브랜치 병합
+
+푸시까지 끝난 작업 브랜치를 `<기본 브랜치>` 에 MR · 병합하는 규칙이다.
+자동 병합(조건 A · B)은 선택이다. 커밋 등급과 리뷰 판정을 내는 도구가 레포에 있을 때만 쓴다.
+그런 도구가 없으면, 늘 사용자에게 묻는다. 아래 「절차」는 사용자가 승인했을 때도 같다.
+근거: 2026-12-03 원래 환경의 결정. 승인 관문의 마찰을 줄인다.
+
+### 범위
+
+- 대상은 작업 브랜치에서 `<기본 브랜치>` 로 가는 MR · 병합뿐이다.
+- 배포 브랜치(stage · main · production 등) 대상 MR · 병합은 사용자가 지시할 때만 한다.
+- 커밋 · 푸시 규칙은 바뀌지 않는다. 사용자가 지시할 때만 한다.
+- git 쓰기와 MR API 호출은 메인이 한다. 메인은 관제 창이나 작업 세션의 메인이다.
+  - 왜: 서브에이전트의 git 쓰기를 훅으로 막는 환경이 있다. 그 환경에서 서브에이전트는 명령만 보고한다.
+- 두 레포 트랙이면, 레포마다 따로 판정한다.
+
+### 조건
+
+판정 대상은 `origin/<기본 브랜치>..origin/<브랜치>` 의 커밋이다. 병합 커밋은 뺀다.
+
+| 조건 | 내용 |
+| - | - |
+| A | 모든 커밋의 등급이 low 다 |
+| B | low 가 아닌(medium · high) 커밋마다 리뷰 판정이 pass 다 |
+
+- 등급 도구는 커밋마다 `sha 등급 판정` 한 줄을 내야 한다. 판정 값은 아래 표다.
+
+  | 판정 값 | 뜻 |
+  | - | - |
+  | `pass` | 리뷰 기록의 판정이 pass 다 |
+  | `fail` | 리뷰 기록의 판정이 fail 이다 |
+  | `trailer-pass` | 리뷰 기록이 없고, 커밋 메시지에 `Reviewed: pass` 트레일러가 있다 |
+  | `none` | 리뷰 기록과 트레일러가 모두 없다 |
+
+- 커밋마다 리뷰 판정을 아래 순서로 정한다.
+  1. 리뷰 기록 판정이 `pass` 면, pass 다.
+  2. 리뷰 기록 판정이 `fail` 이면, 사용자에게 묻는다. 트레일러가 있어도 묻는다.
+  3. 리뷰 기록이 없고 `Reviewed: pass` 트레일러가 있으면, pass 다.
+  4. 리뷰 기록과 트레일러가 모두 없으면, 사용자에게 묻는다.
+- 리뷰 기록 자리는 레포가 정한다(예: 로컬 git notes).
+- 함정: 「리뷰 안 된 커밋 0건」은 「전부 pass」가 아니다.
+  - 리뷰 기록이 있으면 판정과 관계없이 「리뷰됨」으로 세는 도구가 있다. fail 커밋도 빠진다.
+  - 근거: 2026-12-03 원래 환경에서 high · fail 커밋 하나로 확인했다. 그 도구의 종료코드는 0 이었다.
+- 도구의 종료코드가 0 이 아니면, 멈추고 사용자에게 보고한다.
+- 도구 출력이 0줄이면, 멈추고 사용자에게 보고한다. 브랜치에 기본 브랜치 밖 커밋이 없다.
+
+### 절차
+
+1. `git fetch origin` 을 한다.
+2. 로컬 브랜치와 `origin/<브랜치>` 가 같은 커밋인지 확인한다.
+   - 다르면, 멈추고 사용자에게 묻는다. 푸시가 끝나지 않았다.
+   - 같으면, 그 sha 를 적어 둔다. 6 단계에서 쓴다.
+3. 조건 A · B 를 판정한다. 등급 도구가 없으면, 사용자에게 묻는다.
+   - 둘 다 못 채우면, 결과 줄을 보이고 사용자에게 묻는다.
+4. MR 을 만든다. GitLab 예시다.
+   ```bash
+   GITLAB_HOST=<gitlab host> glab api -X POST "projects/<프로젝트 id>/merge_requests" \
+     -f source_branch=<브랜치> -f target_branch=<기본 브랜치> -f title="<제목>" -f remove_source_branch=true
+   ```
+5. 응답의 `iid` 와 `merge_status` 를 확인한다.
+   - `merge_status` 가 `can_be_merged` 가 아니면, 멈추고 사용자에게 보고한다.
+6. 2 단계의 sha 로 병합한다.
+   ```bash
+   GITLAB_HOST=<gitlab host> glab api -X PUT "projects/<프로젝트 id>/merge_requests/<iid>/merge?sha=<sha>"
+   ```
+   - 왜 `sha` 인가: 확인한 뒤 누가 푸시하면, 병합이 거절된다. 보지 않은 커밋이 들어가지 않는다.
+   - 오래된 GitLab 판에서 `glab mr merge` 가 거짓 권한 오류를 낸 실례가 있다. 그래서 API 를 쓴다.
+7. 응답의 `"state":"merged"` 와 `merge_commit_sha` 를 확인한다.
+   - `merged` 가 아니면, 멈추고 응답 원문을 사용자에게 보고한다.
+   - 충돌 · 파이프라인 실패 · sha 불일치가 이 응답에서 드러난다.
+8. `git fetch origin` 뒤 기본 브랜치 포함을 확인한다.
+   ```bash
+   git merge-base --is-ancestor <merge_commit_sha> origin/<기본 브랜치>; echo $?
+   ```
+   - 종료코드가 0 이 아니면, 멈추고 사용자에게 보고한다.
+9. 사용자에게 보고한다.
+   - 보고 항목: MR 번호(`iid`) · 병합 커밋 · `is-ancestor` 종료코드 · 충족한 조건(A · B · 사용자 승인).
+
+- GitHub 를 쓰면, 같은 원칙을 따른다. 확인한 head sha 로만 병합한다.
+  - 예: `gh api -X PUT repos/<owner>/<repo>/pulls/<번호>/merge -f sha=<sha>`.
+  - 미확인: 이 키트는 GitHub 판 절차를 실행하지 않았다.
+
+완료 기준: 병합했으면, 보고에 위 네 항목이 있다. 멈췄으면, 보고에 멈춘 단계와 응답 원문이 있다.
 
 ## 기획 트랙
 
@@ -1560,12 +3108,121 @@ prd.md 의 머리 규칙은 고치지 않는다.
 4. 기획 문서를 같은 레포 `docs/archive/` 로 옮긴다.
    - 머리에 시점 문서 배너를 단다. 꼴은 그 폴더의 기존 문서를 따른다.
    - 진행 파일 「메타」 표의 `기획 문서` 행을 새 경로로 고친다.
-5. 위 「종료 절차」 1~6 단계를 한다.
+5. 위 「종료 절차」 1~7 단계를 한다.
 6. 사용자에게 기획 문서 경로와 진행 파일 경로를 함께 알린다.
-7. 커밋 · 푸시 · 병합 요청은 사용자가 한다. 기획 트랙 세션은 커밋하지 않는다.
+7. 커밋 · 푸시는 사용자가 한다. 기획 트랙 세션은 커밋하지 않는다.
+   - 사용자가 푸시한 뒤, 기본 브랜치 MR · 병합은 위 「기본 브랜치 병합」 절을 따른다.
+   - 기획 문서와 진행 파일만 바꾼 브랜치는 대개 조건 A(low)다.
 
 완료 기준: 대기 D 건수를 보고했다. 사용자에게 두 경로를 알렸다.
 대기 D 가 0건이면, 확정 R 이 prd.md 에 있고 기획 문서가 archive 에 있다.
+
+## 시험 세션
+
+시험 세션은 커밋 없는 시험 하나를 맡는다. 코드를 고치지 않는다.
+통합 세션이 시험 세션을 연다. 여는 기준은 control-session 「시험 세션 개설」 절이다.
+역할: 사용자가 쓰기와 브라우저를 승인한다. 시험 세션이 시험을 돌리고 결과를 적는다.
+
+### 문서 자리
+
+| 항목 | 값 |
+| - | - |
+| 워크트리 폴더 | `<app>-<레포>-test-<주제>`. `<레포>` 는 `web` 또는 `api` 다 |
+| HEAD | 시험할 커밋. detached 다. 브랜치가 없다 |
+| 진행 파일 | 같은 워크트리의 `docs/plans/<주제>.test.progress.md` |
+
+- 짝 레포 워크트리는 만들지 않는다.
+  - 현황판은 `test-` 접미사 행에 `UNPAIRED` 를 붙이지 않는다(`pair-status.mjs` 의 `isSingleRepoTrack`).
+- 진행 파일은 커밋하지 않는다.
+  - 종료 때 통합 세션이 결과를 옮기고 워크트리를 지운다.
+
+### 시작
+
+1. 「시작 절차」 1~3 단계를 한다. 4~6 단계 대신 아래 2~7 단계를 한다.
+   - `DETACHED` · `DIRTY` 는 시험 워크트리에서 정상이다. 알리고 계속한다.
+2. 폴더 이름과 HEAD 가 위 표의 꼴인지 확인한다.
+   - 브랜치가 체크아웃돼 있으면, 멈추고 사용자에게 묻는다.
+   - 왜(추론): 브랜치가 있으면, 실수한 커밋이 그 브랜치에 남는다.
+3. 진행 파일을 연다. 없으면, 멈추고 사용자에게 묻는다.
+4. 진행 파일의 「메타」와 「태스크」 표를 확인한다.
+   - 「메타」에 `실행 환경` 행과 `승인` 행이 있어야 한다. 없으면 더한다.
+   - `실행 환경` 행에는 대상 환경을 쓴다. `승인` 행에는 승인받은 쓰기 범위를 쓴다.
+   - 쓰기가 없는 시험이면, `승인` 칸에 `없음` 을 쓴다.
+   - 케이스 목록은 「태스크」 표에 케이스 하나당 한 행으로 둔다.
+   - 케이스가 없으면, 멈추고 사용자에게 묻는다.
+   - 왜: 현황판은 「태스크」 표의 `상태` 칸만 센다(`pair-status.mjs` 의 `parseProgressTable`).
+5. 대상 환경(로컬 · dev · stage)을 밝힌다.
+   - 로컬인지는 설정(DataSource · 프록시 대상)으로 확인한다. 프로파일 이름으로 추정하지 않는다.
+   - 실행 전에, 대상 환경과 외부 요청 여부를 사용자에게 알린다.
+   - 환경 · 외부 요청 여부 · 포트 · DB · 테스트 데이터 · 계정을 「메타」 `실행 환경` 칸에 쓴다.
+6. 공유 환경(dev · stage)에 쓰면, 실행 직전에 사용자 승인을 받는다.
+   - 시험 세션이 사용자에게 직접 받는다. 통합 세션의 승인으로 대신하지 않는다.
+   - 승인 일시와 범위(조직 · 날짜 · 건수 · 정리 방법)를 「메타」 `승인` 칸에 쓴다.
+   - 쓰기 시험이면, 시험 데이터의 식별 표시를 정한다(예: 이름 「<기능>시험」 · 전화 `000-0000-00NN`).
+   - 식별 표시도 `승인` 칸에 쓴다. 「정리」 1 단계가 이 표시로 다시 조회한다.
+   - 범위 밖 쓰기가 필요하면, 멈추고 다시 승인받는다.
+   - 왜(추론): 통합 세션의 승인은 실행 시점과 떨어져 있다. 그사이 대상이 바뀔 수 있다.
+7. 브라우저를 쓰면, 대상 브라우저를 사용자가 고르게 한다.
+   - Claude in Chrome 도구를 쓰기 전에 `list_connected_browsers` 로 조회한다.
+   - 연결이 1개여도 묻는다. 선택지에 deviceId 를 함께 보인다.
+   - 표시명(`Browser 1`)을 식별자로 쓰지 않는다. deviceId 로만 식별한다.
+   - 왜: 표시명은 순번이다. 다른 브라우저가 같은 이름을 물려받는다.
+   - 고른 deviceId 를 「메타」 `실행 환경` 칸에 쓴다.
+   - 화면 조작 수단은 아래 「진행」 절을 따른다. 도구는 클릭 · `form_input` · `find` 를 쓴다.
+
+완료 기준: 메타의 `실행 환경` · `승인` 칸이 채워져 있다. 브라우저를 쓰면 deviceId 가 있다.
+
+### 진행
+
+- 케이스 하나를 마치면, 「태스크」 표의 그 행을 고친다.
+  - `상태` 칸의 단어는 위 「작업 중 규칙」 첫 항목을 따른다.
+  - 시험을 끝까지 돌렸으면, FAIL 이어도 `상태` 는 `완료` 다.
+  - `결과` 칸에 `PASS` 또는 `FAIL` 과 근거 입력 · 결과 줄을 쓴다.
+  - 근거 입력은 요청 · 계정 · 조직 · 날짜다. 결과 줄은 상태코드 · 응답 요지 · 본 화면이다.
+  - 돌리지 못한 케이스는 `PASS` 로 쓰지 않는다. `막힘` 으로 두고 이유를 쓴다.
+- 개인정보는 가려서 적는다. 대상은 `결과` 칸 · 「결정 기록」 · 보고다.
+  - 사람 이름은 첫 글자만 적는다. 전화번호는 끝 4자리만 적는다.
+  - 왜: 통합 세션이 이 기록을 공유 메모리로 옮긴다.
+- 화면 캡처를 통합 세션 보고에 넣지 않는다.
+  - 화면은 텍스트로 먼저 판독한다. 텍스트로 판독하지 못하면, 캡처를 쓴다.
+  - 남길 캡처는 파일로 저장한다. `결과` 칸에는 그 파일 경로만 쓴다.
+  - 캡처 본문을 진행 파일이나 보고에 붙이지 않는다.
+  - 왜: 2026-12-01 시험에서 화면 캡처가 통합 세션 대화에 쌓였다.
+  - 캡처 파일은 워크트리 밖에 둔다(예: `~/.claude/backups/<주제>/`).
+  - 왜: 워크트리 안 파일은 워크트리를 지울 때 함께 사라진다.
+- 화면 조작은 클릭과 `form_input` 으로 한다.
+  - 페이지 JS 실행(`javascript_tool`)으로 값을 바꾸지 않는다. 자동 모드가 거부할 수 있다.
+  - 날짜는 `find` 로 날짜 버튼의 ref 를 받는다. 그 ref 를 누른다.
+- 팝업은 닫기(X) 버튼으로 닫는다. 「취소」 버튼을 누르지 않는다.
+  - 왜: 「취소」 버튼이 업무 동작(예: 주문 · 예약 취소)일 수 있다. 누르면 공유 환경 쓰기가 된다.
+- 읽기 시험에서는 서버에 저장하는 설정 버튼(「저장」)을 누르지 않는다.
+  - 왜: 설정 저장은 공유 환경 쓰기다. 같은 조직의 다른 사용자 화면도 바뀐다.
+  - 함정: 화면 표시만 바꾸는 듯한 설정도 서버에 저장될 수 있다. 저장 대상을 코드에서 확인한다.
+  - 눌러야 하는 시험이면, 「시작」 6 단계로 사전 승인을 받는다.
+- 서버나 DB 테스트를 띄우면, 위 「작업 중 규칙」 실행 자원 표를 따른다.
+- 만든 시험 데이터를 「결정 기록」에 한 줄씩 쌓는다. 「정리」 1 단계가 이 목록을 쓴다.
+- 결함을 찾으면, 고치지 않는다. 「결정 기록」에 재현 입력과 결과 줄을 쓴다.
+  - 시험 범위 밖 결함도 「결정 기록」에 쓴다.
+  - 고칠지는 통합 세션이 정한다.
+- 시험 세션은 커밋하지 않는다. 진행 파일도 커밋하지 않는다.
+  - 왜: 워크트리가 detached 라 브랜치가 없다. 결과는 통합 세션이 옮긴다.
+
+### 정리
+
+1. 만든 시험 데이터를 지우거나 원복한다.
+   - 공유 환경이면, 정리 쓰기도 승인 범위 안에서만 한다.
+   - 남기는 데이터가 있으면, 목록과 이유를 「종료 요약」에 쓴다.
+   - 정리 뒤 「시작」 6 단계의 식별 표시로 다시 조회한다. 0건인지 확인한다.
+2. 바꾼 화면 설정을 원복한다. 대상은 필터 · 보기 방식 · 날짜 이동 같은 브라우저 상태다.
+   - 왜: 같은 브라우저를 쓰는 사람의 화면이 바뀐다.
+3. 시험 세션이 연 브라우저 탭을 닫는다. 사용자가 연 탭은 닫지 않는다.
+4. 띄운 API 서버 · 개발 서버를 PID 로 끈다.
+5. 위 「종료 절차」 1~7 단계를 한다.
+   - 「종료 요약」에 `정리` 항목을 더한다. 지운 데이터 · 남긴 데이터 · 닫은 탭을 쓴다.
+   - 「종료 요약」에 PASS · FAIL 건수와 캡처 파일 경로를 쓴다.
+6. 워크트리는 지우지 않는다. 통합 세션이 결과를 옮긴 뒤 지운다.
+
+완료 기준: 케이스마다 결과가 있다. 「종료 요약」에 정리 결과가 있다.
 
 ## 파일
 
@@ -1593,7 +3250,7 @@ prd.md 의 머리 규칙은 고치지 않는다.
 | 목표 | <한 문장> |
 | 브랜치 | <착수 시점 브랜치> |
 | 시작일 | <YYYY-MM-DD> |
-| 커밋 정책 | 커밋 안 함 / 태스크마다 커밋 (커밋은 메인이 함 · 서브에이전트는 git 쓰기 안 함 · 푸시는 사용자 지시가 있을 때만) |
+| 커밋 정책 | 커밋 안 함 / 태스크마다 커밋 (커밋은 메인이 함 · 서브에이전트는 git 쓰기 안 함 · 푸시는 사용자 지시가 있을 때만 · 기본 브랜치 MR·병합은 work-session 「기본 브랜치 병합」 절을 따름) |
 | 실행 환경 | <실 DB / docker / mock 등 — 승인받은 대상 명시> |
 | 승인 | <YYYY-MM-DD 착수 승인 — 태스크 목록·커밋 정책·실행 환경> |
 
@@ -1724,6 +3381,76 @@ prd.md 의 머리 규칙은 고치지 않는다.
 - <YYYY-MM-DD> <무엇을 바꿨나> · <사용자 확인 근거>
 ```
 
+### `commands/pair-status.md`
+
+설치 자리: ~/.claude/commands/pair-status.md
+
+````markdown
+---
+name: pair-status
+description: 현황 — FE·BE 워크트리 짝 상태와 트랙 진행 파일 현황을 pair-status.mjs 1회로 읽고 플래그 행만 보고한다. 관제 창 · 작업 세션 어느 창에서나 부른다. 읽기 전용이다.
+---
+
+# /pair-status — 짝 상태 · 트랙 현황 (읽기 전용)
+
+어느 창에서나 부른다. 관제 창이 아니어도 된다.
+이 커맨드는 보기만 한다. 트랙을 열거나 정리하지 않는다.
+트랙 열기 · 정리는 `control-session` 스킬(관제 창)이 한다.
+
+## Step 1: 스크립트 실행
+
+1. 스크립트를 1회 실행한다. 스크립트를 복사하지 않는다.
+   ```
+   node ~/.claude/skills/control-session/pair-status.mjs
+   ```
+   - 출력을 파이프로 넘기지 않는다. 종료코드로 판정한다.
+   - 종료코드가 1 이면, `ERROR:` 줄을 사용자에게 그대로 보인다. 멈춘다.
+   - 왜: 설정의 폴더나 레포 이름이 틀리면, 스크립트가 `ERROR:` 줄과 종료코드 1 로 끝난다.
+
+## Step 2: 보고
+
+보고 규칙은 `control-session` 스킬에 있다. 여기에 옮겨 적지 않는다.
+
+- 플래그 행 표와 `progress:` 줄의 보고 순서: 「시작 절차」 3 · 4 단계.
+- 출력 줄과 플래그 코드의 뜻: 「출력 읽는 법」 절.
+- herdr 세션 표(「시작 절차」 5 단계)는 하지 않는다. 관제 창의 일이다.
+
+완료 기준: 출력의 플래그 행과 `progress:` 줄이 하나도 빠짐없이 보고에 있다.
+````
+
+### `commands/track-board.md`
+
+설치 자리: ~/.claude/commands/track-board.md (선택, herdr 를 쓸 때)
+
+````markdown
+---
+name: track-board
+description: 현황 칸 띄우기 — 트랙 진행 표가 주기적으로 갱신되는 herdr 칸을 띄운다. 이미 떠 있으면 그 탭으로 옮긴다. herdr 안의 어느 창에서나 부른다(Windows). 트리거 — "현황 칸 띄워 줘", "현황 칸 열어 줘", "현황판 띄워 줘". 현황을 이 대화에 글로 보고하는 일은 pair-status 가 맡는다.
+---
+
+# /track-board — 현황 칸 띄우기
+
+herdr 안의 어느 창에서나 부른다. 관제 창이 아니어도 된다.
+이 커맨드는 herdr 탭만 다룬다. 표를 대화에 옮기지 않는다.
+
+## Step 1: 스크립트 실행
+
+1. 스크립트를 1회 실행한다. 스크립트를 복사하지 않는다.
+   ```
+   node ~/.claude/skills/control-session/track-board.mjs --open
+   ```
+   - 출력을 파이프로 넘기지 않는다. 종료코드로 판정한다.
+   - 종료코드가 1 이면, `ERROR:` 줄을 사용자에게 그대로 보인다. 멈춘다. 다시 실행하지 않는다.
+   - `--open` 은 Windows 에서만 돈다. 다른 OS 이면, 사용자에게 `--watch` 직접 실행을 안내한다.
+
+## Step 2: 보고
+
+스크립트가 쓴 한 줄만 보고한다.
+표의 칸과 상태의 뜻은 `control-session` 스킬의 「어떻게 띄우나」 절에 있다. 여기에 옮겨 적지 않는다.
+
+완료 기준: 종료코드가 0 이고, 결과 한 줄이 보고에 있다.
+````
+
 ### `snippets/CLAUDE.local.track-proposal.md`
 
 설치 자리: 두 원본 폴더의 CLAUDE.local.md 에 붙인다(설치 5단계)
@@ -1799,14 +3526,15 @@ prd.md 의 머리 규칙은 고치지 않는다.
 
 현재 작업 폴더 경로를 확인한다.
 
-- 현재 작업 폴더 경로에 `\<app>-web-` 또는 `\<app>-api-` 가 들어 있으면, 메모리를 쓰지 않는다.
+- 현재 작업 폴더 경로에 `\<app>-web-` 또는 `\<app>-api-` 가 들어 있으면, 이 명령의 나머지 단계를 하지 않는다.
   - 경로 구분자 `/` 는 `\` 와 같은 뜻으로 본다.
   - 대신 [work-session](../skills/work-session/SKILL.md) 의 「종료 절차」를 따른다.
-  - 사용자에게 알린다: 「공유 메모리는 통합 세션(web 원본 폴더)에서 이어받기 명령으로 쓴다.」
-  - 그 뒤 멈춘다. 이 명령의 나머지 단계는 하지 않는다.
+  - 사용자에게 알린다: 「이 창의 기록은 진행 파일에 남긴다. 공유 메모리는 자기 토픽 파일과 `MEMORY.md` 의 자기 줄만 고친다.」
+  - 그 뒤 멈춘다.
 - 원본 폴더 `<app>-web` · `<app>-api` 와 그 하위 폴더는 이 분기에 해당하지 않는다.
 - 그 밖의 폴더이면, 이 명령의 첫 단계부터 그대로 따른다.
-- 왜: 공유 메모리는 통합 세션만 쓴다. 측정 중에 다른 세션이 `MEMORY.md` 를 바꿨다.
+- 왜: 이어받기 명령은 공유 메모리 전체를 정리한다. 작업 창이 부르면, 다른 창의 줄까지 고치게 된다.
+  - 공유 메모리 쓰기 규칙은 [control-session](../skills/control-session/SKILL.md) 「닫기 전 기록」 「공유 메모리 쓰기」 절이다.
 ```
 
 ### `snippets/settings.local.hooks.json`

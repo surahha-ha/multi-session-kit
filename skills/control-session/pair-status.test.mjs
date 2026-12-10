@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   parseWorktreePorcelain, suffixOf, pairWorktrees, parseStatusV2,
   sideFlags, sameBranch, rowFlags, formatSide,
@@ -331,6 +333,73 @@ test('rowFlags: root and other suffixes still get UNPAIRED', () => {
   assert.deepEqual(rowFlags({ suffix: '', web: clean({ branch: 'develop' }), api: null }), ['UNPAIRED:web']);
   assert.deepEqual(rowFlags({ suffix: 'plan', web: null, api: clean() }), ['UNPAIRED:api']);
   assert.deepEqual(rowFlags({ suffix: 'planner', web: clean(), api: null }), ['UNPAIRED:web']);
+});
+
+// ---- test session: test- suffix is single-repo too (detached worktree, uncommitted progress file) ----
+
+test('isSingleRepoTrack: a suffix that starts with test- is single-repo', () => {
+  assert.equal(isSingleRepoTrack('test-login'), true);
+  assert.equal(isSingleRepoTrack('test-a-b'), true);
+  assert.equal(isSingleRepoTrack('test'), false);
+  assert.equal(isSingleRepoTrack('testsession'), false);
+  assert.equal(isSingleRepoTrack('x-test-a'), false);
+  assert.equal(isSingleRepoTrack('dev-x'), false);
+});
+
+test('rowFlags: test- row on one side has no UNPAIRED, DETACHED and DIRTY stay', () => {
+  const detached = { branch: null, detached: true, upstream: null, ahead: 0, behind: 0 };
+  assert.deepEqual(rowFlags({ suffix: 'test-login', web: clean({ ...detached, untracked: 1 }), api: null }), ['DETACHED:web', 'DIRTY:web']);
+  assert.deepEqual(rowFlags({ suffix: 'test-login', web: null, api: clean({ ...detached }) }), ['DETACHED:api']);
+});
+
+test('rowFlags: suffixes other than plan- and test- still get UNPAIRED', () => {
+  assert.deepEqual(rowFlags({ suffix: 'testsession', web: null, api: clean({ branch: 'chore/x' }) }), ['UNPAIRED:api']);
+  assert.deepEqual(rowFlags({ suffix: 'x-test-a', web: clean(), api: null }), ['UNPAIRED:web']);
+  assert.deepEqual(rowFlags({ suffix: 'dev-x', web: clean(), api: null }), ['UNPAIRED:web']);
+});
+
+// readProgress is not exported, so this runs the script itself against a throwaway local repo pair
+// (temp dir, `git init` + worktree only; no remote, no network). Settings come from env, not a file.
+test('report: test session progress file <topic>.test.progress.md is listed as a progress line', () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'pair-status-'));
+  const gitIn = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args],
+    { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  try {
+    for (const name of ['shop-web', 'shop-api']) {
+      const repo = path.join(root, name);
+      mkdirSync(repo);
+      gitIn(repo, 'init', '-q');
+      gitIn(repo, 'commit', '-q', '--allow-empty', '--no-verify', '-m', 'init');
+    }
+    // Test session worktree: detached, progress file never committed.
+    const testWt = path.join(root, 'shop-api-test-login');
+    gitIn(path.join(root, 'shop-api'), 'worktree', 'add', '-q', '--detach', testWt);
+    const plans = path.join(testWt, 'docs', 'plans');
+    mkdirSync(plans, { recursive: true });
+    writeFileSync(path.join(plans, 'login.test.progress.md'), progressDoc([taskRow('T1', '완료'), taskRow('T2', '진행')]));
+    writeFileSync(path.join(plans, 'login.md'), '# 계획 문서는 진행 파일이 아니다\n');
+
+    const script = fileURLToPath(new URL('./pair-status.mjs', import.meta.url));
+    const env = {
+      ...process.env,
+      SESSION_KIT_CONFIG: path.join(root, 'none.json'),
+      SESSION_KIT_WORKSPACE: root,
+      SESSION_KIT_FE_REPO: 'shop-web',
+      SESSION_KIT_BE_REPO: 'shop-api',
+    };
+    const out = execFileSync(process.execPath, [script], { cwd: testWt, env, encoding: 'utf8', windowsHide: true });
+    const lines = out.split(/\r?\n/);
+    const progressLines = lines.filter((l) => /^\s+progress: /.test(l));
+    // 기대값 출처: 의도(시험 세션 진행 파일도 `.progress.md` 로 끝나므로 진행 파일로 읽힌다) — T1 완료 + T2 진행 = done 1/2, doing 1.
+    assert.deepEqual(progressLines, ['    progress: login.test.progress.md done 1/2, doing 1, blocked 0, waiting 0, decide 0']);
+    // The line sits under the api side of the test-login row: detached, 0 modified, 1 untracked (docs/), no upstream.
+    const at = lines.indexOf(progressLines[0]);
+    assert.match(lines[at - 1], /^ {2}api: \(detached [0-9a-f]{7}\) 0\/1 - \d{4}-\d{2}-\d{2}$/);
+    assert.equal(lines[at - 3], 'test-login same=- DETACHED:api,DIRTY:api');
+    assert.equal(lines[at - 2], '  web: -');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('isPendingDecision: blocked status and task cell D<number>', () => {

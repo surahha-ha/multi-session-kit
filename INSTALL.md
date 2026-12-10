@@ -11,6 +11,7 @@
 | git | 예 | `git --version` |
 | Node.js | 예 | `node --version` (검증은 v24 에서 했다) |
 | herdr | 아니오 | `herdr --version`. 없으면 작업 세션 창을 사람이 연다 |
+| glab | 아니오 | `glab --version`. 없으면 현황 칸의 MR 칸이 `?` 다 |
 | graft | 아니오 | `graft --version`. 없으면 graft 단계를 건너뛴다 |
 
 - FE 레포와 BE 레포가 같은 폴더 아래에 형제로 있어야 한다.
@@ -46,13 +47,20 @@
 | `skills/control-session/pair-status.mjs` | `~/.claude/skills/control-session/pair-status.mjs` | 예 |
 | `skills/control-session/pair-status.test.mjs` | `~/.claude/skills/control-session/pair-status.test.mjs` | 예 |
 | `skills/control-session/session-kit.config.example.json` | `~/.claude/skills/control-session/session-kit.config.example.json` | 예 |
+| `skills/control-session/track-board.mjs` | `~/.claude/skills/control-session/track-board.mjs` | 예 |
+| `skills/control-session/track-board.test.mjs` | `~/.claude/skills/control-session/track-board.test.mjs` | 예 |
+| `skills/control-session/find-cwd.ps1` | `~/.claude/skills/control-session/find-cwd.ps1` | 아니오(Windows 만) |
 | `skills/work-session/SKILL.md` | `~/.claude/skills/work-session/SKILL.md` | 예 |
 | `skills/work-session/PROGRESS_TEMPLATE.md` | `~/.claude/skills/work-session/PROGRESS_TEMPLATE.md` | 예 |
 | `skills/work-session/PLAN_TEMPLATE.md` | `~/.claude/skills/work-session/PLAN_TEMPLATE.md` | 예 |
+| `commands/pair-status.md` | `~/.claude/commands/pair-status.md` | 예 |
+| `commands/track-board.md` | `~/.claude/commands/track-board.md` | 아니오(herdr 를 쓸 때) |
 | `hooks/sibling-read-nudge.cjs` | `~/.claude/hooks/sibling-read-nudge.cjs` | 아니오(7단계) |
 | `hooks/sibling-read-nudge.test.cjs` | `~/.claude/hooks/sibling-read-nudge.test.cjs` | 아니오(7단계) |
 
+- 같은 이름의 커맨드가 `~/.claude/commands/` 에 이미 있으면, 덮어쓰기 전에 사용자에게 묻는다.
 - 파일은 UTF-8(BOM 없음)로 쓴다.
+- `find-cwd.ps1` 은 ASCII 그대로 둔다. 왜: Windows PowerShell 5.1 은 BOM 없는 `.ps1` 을 ANSI 로 읽는다.
 - 한글이 든 파일은 셸 리다이렉션으로 쓰지 않는다. 파일 쓰기 도구로 쓴다.
 - 왜: 셸에 따라 한글이 다른 인코딩으로 저장된다.
 
@@ -64,9 +72,17 @@
    {
      "workspace": "<WORKSPACE>",
      "feRepo": "<app>-web",
-     "beRepo": "<app>-api"
+     "beRepo": "<app>-api",
+     "baseBranch": "develop"
    }
    ```
+   - `baseBranch` 는 작업 브랜치가 병합되는 브랜치다. 없으면 `develop` 이다.
+   - GitLab 을 쓰고 현황 칸의 MR 칸을 보려면, 사용자에게 GitLab 호스트와 두 프로젝트 id 를 묻는다. 그 값으로 `gitlab` 키를 더한다.
+     ```json
+     "gitlab": { "host": "<gitlab 호스트>", "projects": { "web": <FE 프로젝트 id>, "api": <BE 프로젝트 id> } }
+     ```
+   - 프로젝트 id 자리에 URL 인코딩한 경로(예: `"group%2Fmyapp-web"`)를 써도 된다.
+   - `glab` 은 그 호스트에 로그인돼 있어야 한다(`glab auth status`).
 3. 현황판을 1회 실행한다.
    ```
    node ~/.claude/skills/control-session/pair-status.mjs
@@ -76,10 +92,17 @@
    - 종료코드 1 이면, `ERROR:` 줄을 읽고 경로와 이름을 고친다.
 5. 테스트를 1회 실행한다.
    ```
-   node --test ~/.claude/skills/control-session/pair-status.test.mjs
+   node --test ~/.claude/skills/control-session/pair-status.test.mjs ~/.claude/skills/control-session/track-board.test.mjs
    ```
    - 종료코드 0 이고 `fail 0` 이면, 통과다.
    - 출력을 파이프로 넘기지 않는다. 종료코드가 가려진다.
+   - `pair-status.test.mjs` 의 한 테스트는 임시 폴더에 git 레포를 만들어 스크립트를 실행한다. 원격이나 네트워크는 쓰지 않는다.
+6. 현황 칸을 1회 실행한다.
+   ```
+   node ~/.claude/skills/control-session/track-board.mjs
+   ```
+   - 종료코드 0 이고 첫 줄이 `track-board` 로 시작하면, 통과다.
+   - `gitlab` 키를 넣었는데 MR 칸이 모두 `?` 이고 머리 줄에 `FAILED` 가 있으면, `glab` 로그인과 프로젝트 id 를 확인한다.
 
 - 환경 변수 `SESSION_KIT_WORKSPACE` · `SESSION_KIT_FE_REPO` · `SESSION_KIT_BE_REPO` 는 설정 파일보다 앞선다.
 - 설정 파일을 다른 자리에 두려면, `SESSION_KIT_CONFIG` 에 그 경로를 준다.
@@ -146,10 +169,13 @@ graft 를 쓰지 않으면, 이 단계를 건너뛴다.
    - control-session 스킬이 불리고, 플래그 행 표나 `OK` 개수가 나오면 통과다.
    - 스킬이 불리지 않으면, `~/.claude/skills/control-session/SKILL.md` 자리와 머리(`name`)를 확인한다.
 4. 워크트리 폴더에서 연 세션에 「작업 세션 시작」을 입력하면, work-session 스킬이 불린다.
+5. 아무 창에서 `/pair-status` 를 입력하면, 현황 보고가 나온다.
+   - 커맨드가 없다고 나오면, `~/.claude/commands/pair-status.md` 자리를 확인한다.
 
 ## 10. 되돌린다
 
-1. 3단계에서 복사한 파일과 4단계 설정 파일을 지운다.
+1. 3단계에서 복사한 파일(스킬 · 커맨드 · 훅)과 4단계 설정 파일을 지운다.
+   - 현황 칸이 떠 있으면, 먼저 그 칸에서 Ctrl+C 로 끈다.
 2. 2단계 백업이 있으면, 원래 자리로 복사한다.
 3. 두 `CLAUDE.local.md` 에서 `## 트랙 제안` 절을 지운다.
 4. 6단계를 했으면, 이어받기 명령에서 「워크트리 분기」 절을 지운다.

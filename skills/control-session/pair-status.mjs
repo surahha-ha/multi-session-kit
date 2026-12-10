@@ -22,15 +22,20 @@ export const DEFAULTS = {
 
 const CONFIG_KEYS = { workspace: 'SESSION_KIT_WORKSPACE', feRepo: 'SESSION_KIT_FE_REPO', beRepo: 'SESSION_KIT_BE_REPO' };
 
-/** Settings from env, then the JSON file, then DEFAULTS. A missing file is fine; a broken file is an error. */
-export function loadSettings(env = process.env) {
+/** The JSON settings file as an object: env SESSION_KIT_CONFIG, else next to this script. Missing -> {}; broken -> error. */
+export function readSettingsFile(env = process.env) {
   const file = env.SESSION_KIT_CONFIG || path.join(path.dirname(fileURLToPath(import.meta.url)), 'session-kit.config.json');
-  let fromFile = {};
   try {
-    fromFile = JSON.parse(readFileSync(file, 'utf8'));
+    return JSON.parse(readFileSync(file, 'utf8'));
   } catch (err) {
     if (err.code !== 'ENOENT') throw new Error(`settings file ${file}: ${err.message}`);
+    return {};
   }
+}
+
+/** Settings from env, then the JSON file, then DEFAULTS. A missing file is fine; a broken file is an error. */
+export function loadSettings(env = process.env) {
+  const fromFile = readSettingsFile(env);
   const out = {};
   for (const [key, envName] of Object.entries(CONFIG_KEYS)) out[key] = env[envName] || fromFile[key] || DEFAULTS[key];
   return out;
@@ -47,12 +52,12 @@ export function repoPaths(settings) {
 // Fixed flag order in output. Row-level codes first, then side-level codes.
 export const FLAG_ORDER = ['MISMATCH', 'UNPAIRED', 'MISSING', 'DETACHED', 'DIRTY', 'UNPUSHED', 'BEHIND', 'BLOCKED', 'DECIDE'];
 
-// Folder suffix prefix of a planning track: one repo only, so no UNPAIRED.
-export const PLAN_PREFIX = 'plan-';
+// Folder suffix prefixes of single-repo tracks (planning track, test session): one repo only, so no UNPAIRED.
+export const SINGLE_REPO_PREFIXES = ['plan-', 'test-'];
 
-/** True when the suffix names a single-repo planning track (`plan-<topic>`). */
+/** True when the suffix names a single-repo track (`plan-<topic>` or `test-<topic>`). */
 export function isSingleRepoTrack(suffix) {
-  return suffix.startsWith(PLAN_PREFIX);
+  return SINGLE_REPO_PREFIXES.some((prefix) => suffix.startsWith(prefix));
 }
 
 /** True when a task row is a pending user decision: status blocked and task cell starts with `D<number>`. */
@@ -182,7 +187,7 @@ export function parseStatusV2(text) {
   return st;
 }
 
-const isMissing = (side) => side.prunable || side.exists === false;
+export const isMissing = (side) => side.prunable || side.exists === false;
 
 /**
  * Flags for one side. `side` = worktree entry merged with status fields
@@ -227,7 +232,7 @@ export function rowFlags(row) {
   return out.length ? out : ['OK'];
 }
 
-function upstreamText(side) {
+export function upstreamText(side) {
   if (side.detached) return '-';
   if (side.ahead !== null) return `+${side.ahead}/-${side.behind}`;
   return side.upstream ? 'gone' : 'no-up';
@@ -259,7 +264,7 @@ export function formatReport(rows, counts) {
 
 // ---- thin git layer ----
 
-function git(cwd, args) {
+export function git(cwd, args) {
   return new Promise((resolve, reject) => {
     execFile('git', ['-C', cwd, ...args], {
       windowsHide: true,
@@ -301,8 +306,14 @@ async function enrich(wt) {
   return { ...side, ...parseStatusV2(status), date: date.trim(), progress };
 }
 
-async function main() {
-  const repos = repoPaths(loadSettings());
+/** Main repo folders { web, api } from the settings. */
+export async function findRepos() {
+  return repoPaths(loadSettings());
+}
+
+/** Worktrees of both repos, enriched and paired -> { rows, counts: { web, api } }. */
+export async function collectRows() {
+  const repos = await findRepos();
   const [webText, apiText] = await Promise.all([
     git(repos.web, ['worktree', 'list', '--porcelain']),
     git(repos.api, ['worktree', 'list', '--porcelain']),
@@ -313,8 +324,12 @@ async function main() {
     Promise.all(webList.map(enrich)),
     Promise.all(apiList.map(enrich)),
   ]);
-  const rows = pairWorktrees(webSides, apiSides);
-  console.log(formatReport(rows, { web: webList.length, api: apiList.length }));
+  return { rows: pairWorktrees(webSides, apiSides), counts: { web: webList.length, api: apiList.length } };
+}
+
+async function main() {
+  const { rows, counts } = await collectRows();
+  console.log(formatReport(rows, counts));
 }
 
 const invoked = process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase();
