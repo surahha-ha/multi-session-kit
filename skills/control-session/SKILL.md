@@ -626,7 +626,7 @@ herdr 안의 창에서 「현황 칸 띄워 줘」라고 말한다. 또는 `/tra
 | - | - |
 | `refreshed` | 이 화면을 그린 시각 |
 | `every` | watch 주기(초). 1회 실행은 `once` 다 |
-| `gitlab` · `github` | MR 원천 이름과 그 원천을 마지막으로 읽은 시각. 설정 `gitlab` · `github` 가 없으면 `gitlab -` 다 |
+| `gitlab` · `github` | MR 원천 이름과 그 원천을 마지막으로 읽은 시각. 설정 `gitlab` · `github` 가 없으면 원천 이름 없이 `-` 만 쓴다 |
 | `FAILED(<레포>)` | 마지막 MR 읽기가 실패한 레포. 원천 시각 뒤에 붙는다 |
 
 - 칸 값이 그대로여도 `refreshed` 시각은 화면마다 바뀐다. 그래서 다시 그려졌는지 눈으로 가린다.

@@ -360,6 +360,11 @@ test('headLine: one run says once; no GitLab read yet -> gitlab -', () => {
   assert.equal(out, 'track-board | refreshed 08:00:05 | once | gitlab -');
 });
 
+test('headLine: no MR source set -> only -, with no source name', () => {
+  const out = headLine({ refreshed: new Date(2026, 11, 3, 8, 0, 5), watchSec: 15, source: null, mrAt: null, mrFailed: [] });
+  assert.equal(out, 'track-board | refreshed 08:00:05 | every 15s | -');
+});
+
 test('headLine: ASCII only, so herdr panes show it without width problems', () => {
   const out = headLine({ refreshed: new Date(), watchSec: 3, source: 'github', mrAt: new Date(), mrFailed: ['web'] });
   assert.equal(/^[\x20-\x7e]*$/.test(out), true);

@@ -1028,7 +1028,7 @@ herdr 안의 창에서 「현황 칸 띄워 줘」라고 말한다. 또는 `/tra
 | - | - |
 | `refreshed` | 이 화면을 그린 시각 |
 | `every` | watch 주기(초). 1회 실행은 `once` 다 |
-| `gitlab` · `github` | MR 원천 이름과 그 원천을 마지막으로 읽은 시각. 설정 `gitlab` · `github` 가 없으면 `gitlab -` 다 |
+| `gitlab` · `github` | MR 원천 이름과 그 원천을 마지막으로 읽은 시각. 설정 `gitlab` · `github` 가 없으면 원천 이름 없이 `-` 만 쓴다 |
 | `FAILED(<레포>)` | 마지막 MR 읽기가 실패한 레포. 원천 시각 뒤에 붙는다 |
 
 - 칸 값이 그대로여도 `refreshed` 시각은 화면마다 바뀐다. 그래서 다시 그려졌는지 눈으로 가린다.
@@ -2192,7 +2192,7 @@ export function formatClock(d) {
 
 /**
  * Head line above the table (ASCII only), so a redraw shows even when no cell changed.
- * refreshed: Date of this frame. watchSec: null for one run. source: 'gitlab' or 'github' (gitlab when none is set).
+ * refreshed: Date of this frame. watchSec: null for one run. source: 'gitlab', 'github', or null when none is set (then only `-`).
  * mrAt: Date of the last MR read, null before any or when not set. mrFailed: repos ('web' / 'api') whose last read failed.
  * Example: `track-board | refreshed 17:42:15 | every 15s | gitlab 17:41:30 FAILED(api)`.
  */
@@ -2200,7 +2200,8 @@ export function headLine({ refreshed, watchSec, source, mrAt, mrFailed }) {
   const every = watchSec === null ? 'once' : `every ${watchSec}s`;
   let read = '-';
   if (mrAt) read = formatClock(mrAt) + (mrFailed.length ? ` FAILED(${mrFailed.join(',')})` : '');
-  return `track-board | refreshed ${formatClock(refreshed)} | ${every} | ${source} ${read}`;
+  const mr = source ? `${source} ${read}` : '-';
+  return `track-board | refreshed ${formatClock(refreshed)} | ${every} | ${mr}`;
 }
 
 /**
@@ -2377,7 +2378,7 @@ async function screen(state, watchSec, now, settings) {
     body = `ERROR: ${err.message}`;
   }
   const mrAt = Number.isFinite(state.mrAt) ? new Date(state.mrAt) : null;
-  const source = settings.github ? 'github' : 'gitlab';
+  const source = settings.github ? 'github' : settings.gitlab ? 'gitlab' : null;
   return `${headLine({ refreshed: new Date(now), watchSec, source, mrAt, mrFailed: state.mrFailed })}\n${body}`;
 }
 
@@ -2840,6 +2841,11 @@ test('headLine: GitHub source is named github', () => {
 test('headLine: one run says once; no GitLab read yet -> gitlab -', () => {
   const out = headLine({ refreshed: new Date(2026, 11, 3, 8, 0, 5), watchSec: null, source: 'gitlab', mrAt: null, mrFailed: [] });
   assert.equal(out, 'track-board | refreshed 08:00:05 | once | gitlab -');
+});
+
+test('headLine: no MR source set -> only -, with no source name', () => {
+  const out = headLine({ refreshed: new Date(2026, 11, 3, 8, 0, 5), watchSec: 15, source: null, mrAt: null, mrFailed: [] });
+  assert.equal(out, 'track-board | refreshed 08:00:05 | every 15s | -');
 });
 
 test('headLine: ASCII only, so herdr panes show it without width problems', () => {
