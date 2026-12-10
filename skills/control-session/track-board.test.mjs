@@ -4,18 +4,19 @@ import {
   normPath, tabLabelsByPath, tabCell, formatTime, parseReflogOldest, startCell,
   isPushed, pickMr, mrCell, judgeStatus, displayWidth, boardLines, renderTable, parseArgs,
   formatClock, headLine, BOARD_TAB, descendants, planOpen, pickWorkspace, boardCommand, boardSettings, mrQuery,
+  prQuery, githubHeaders, mrIntervalMs, fromGithubPulls,
 } from './track-board.mjs';
 
 // ---- settings: optional baseBranch and gitlab keys of session-kit.config.json ----
 
 test('boardSettings: no keys -> base develop, no MR source', () => {
-  assert.deepEqual(boardSettings({}), { baseBranch: 'develop', gitlab: null });
-  assert.deepEqual(boardSettings({ workspace: '/ws', gitlab: null }), { baseBranch: 'develop', gitlab: null });
+  assert.deepEqual(boardSettings({}), { baseBranch: 'develop', gitlab: null, github: null });
+  assert.deepEqual(boardSettings({ workspace: '/ws', gitlab: null }), { baseBranch: 'develop', gitlab: null, github: null });
 });
 
 test('boardSettings: baseBranch and gitlab read; project ids become strings', () => {
   const s = boardSettings({ baseBranch: 'main', gitlab: { host: 'gitlab.example.com', projects: { web: 12, api: 'group%2Fshop-api' } } });
-  assert.deepEqual(s, { baseBranch: 'main', gitlab: { host: 'gitlab.example.com', projects: { web: '12', api: 'group%2Fshop-api' } } });
+  assert.deepEqual(s, { baseBranch: 'main', gitlab: { host: 'gitlab.example.com', projects: { web: '12', api: 'group%2Fshop-api' } }, github: null });
 });
 
 test('boardSettings: a gitlab key without host or both projects throws', () => {
@@ -28,6 +29,90 @@ test('boardSettings: a gitlab key without host or both projects throws', () => {
 test('mrQuery: target branch is the base branch, URL-encoded', () => {
   assert.equal(mrQuery('develop'), 'merge_requests?state=all&target_branch=develop&order_by=updated_at&per_page=100');
   assert.equal(mrQuery('release/1'), 'merge_requests?state=all&target_branch=release%2F1&order_by=updated_at&per_page=100');
+});
+
+test('boardSettings: github repos read as owner/repo', () => {
+  const s = boardSettings({ github: { repos: { web: 'acme/shop-web', api: 'acme/shop.api' } } });
+  assert.deepEqual(s, { baseBranch: 'develop', gitlab: null, github: { repos: { web: 'acme/shop-web', api: 'acme/shop.api' } } });
+});
+
+test('boardSettings: a github key without two owner/repo values throws', () => {
+  assert.throws(() => boardSettings({ github: {} }), /settings github/);
+  assert.throws(() => boardSettings({ github: { repos: { web: 'acme/shop-web' } } }), /settings github/);
+  assert.throws(() => boardSettings({ github: { repos: { web: 'shop-web', api: 'acme/shop-api' } } }), /settings github/);
+  assert.throws(() => boardSettings({ github: { repos: { web: 'acme/shop-web', api: 'acme/x/../y' } } }), /settings github/);
+  assert.throws(() => boardSettings({ github: 'acme/shop-web' }), /settings github/);
+});
+
+test('boardSettings: gitlab and github together throws', () => {
+  const both = { gitlab: { host: 'h', projects: { web: 1, api: 2 } }, github: { repos: { web: 'a/b', api: 'a/c' } } };
+  assert.throws(() => boardSettings(both), /not both/);
+});
+
+test('prQuery: PRs to the base branch, all states, latest updated first, URL-encoded', () => {
+  assert.equal(prQuery('develop'), 'pulls?state=all&base=develop&sort=updated&direction=desc&per_page=100');
+  assert.equal(prQuery('release/1'), 'pulls?state=all&base=release%2F1&sort=updated&direction=desc&per_page=100');
+});
+
+test('githubHeaders: no token -> no Authorization; token -> Bearer; User-Agent always set', () => {
+  const anon = githubHeaders(undefined);
+  assert.equal('Authorization' in anon, false);
+  assert.equal(anon['User-Agent'], 'session-kit-track-board');
+  assert.equal(anon.Accept, 'application/vnd.github+json');
+  assert.equal(githubHeaders('').Authorization, undefined);
+  assert.equal(githubHeaders('t0k3n').Authorization, 'Bearer t0k3n');
+});
+
+test('mrIntervalMs: GitHub without a token reads every 5 min; with a token or GitLab every 60 s', () => {
+  const gh = { github: { repos: { web: 'a/b', api: 'a/c' } }, gitlab: null };
+  const gl = { github: null, gitlab: { host: 'h', projects: { web: '1', api: '2' } } };
+  assert.equal(mrIntervalMs(gh, undefined), 300000);
+  assert.equal(mrIntervalMs(gh, 't0k3n'), 60000);
+  assert.equal(mrIntervalMs(gl, undefined), 60000);
+});
+
+// ---- GitHub PR list -> MR shape. Fields follow the REST "List pull requests" response; values are fake. ----
+
+const pr = (number, extra = {}) => ({
+  number, state: 'open', merged_at: null, updated_at: '2026-12-01T10:00:00Z',
+  head: { ref: 'feat/x', sha: 'a'.repeat(40), repo: { full_name: 'acme/shop-web' } },
+  base: { ref: 'develop', repo: { full_name: 'acme/shop-web' } },
+  ...extra,
+});
+
+test('fromGithubPulls: open -> opened, merged_at set -> merged, closed without merged_at -> closed', () => {
+  const out = fromGithubPulls([
+    pr(1),
+    pr(2, { state: 'closed', merged_at: '2026-12-02T00:00:00Z' }),
+    pr(3, { state: 'closed' }),
+  ]);
+  assert.deepEqual(out.map((m) => m.state), ['opened', 'merged', 'closed']);
+  assert.deepEqual(out[0], {
+    iid: 1, mark: '#', state: 'opened', sha: 'a'.repeat(40), source_branch: 'feat/x', target_branch: 'develop', updated_at: '2026-12-01T10:00:00Z',
+  });
+});
+
+test('fromGithubPulls: a fork PR (other head repo, or head repo deleted) gets no source branch', () => {
+  const fork = pr(4, { head: { ref: 'feat/x', sha: 'c'.repeat(40), repo: { full_name: 'someone/shop-web' } } });
+  const gone = pr(5, { head: { ref: 'feat/x', sha: 'c'.repeat(40), repo: null } });
+  assert.deepEqual(fromGithubPulls([fork, gone]).map((m) => m.source_branch), [null, null]);
+  assert.equal(pickMr(fromGithubPulls([fork, gone]), 'feat/x'), null);
+});
+
+test('fromGithubPulls: not a list (error body) -> null, so the MR cell shows ?', () => {
+  assert.equal(fromGithubPulls({ message: 'API rate limit exceeded' }), null);
+  assert.equal(mrCell(pickMr(fromGithubPulls({ message: 'Not Found' }), 'feat/x')), '?');
+});
+
+test('GitHub PR through pickMr, mrCell and judgeStatus: #number, 끝 only when the head sha is the local tip', () => {
+  const head = 'a'.repeat(40);
+  const mrs = fromGithubPulls([pr(7, { state: 'closed', merged_at: '2026-12-02T00:00:00Z' })]);
+  const mr = pickMr(mrs, 'feat/x');
+  assert.equal(mrCell(mr), '#7 merged');
+  const s = { branch: 'feat/x', head };
+  assert.equal(judgeStatus(s, { sha: head, ahead: 0 }, mr), '끝');
+  assert.equal(judgeStatus({ ...s, head: 'b'.repeat(40) }, { sha: 'b'.repeat(40), ahead: 0 }, mr), '푸시됨');
+  assert.equal(judgeStatus(s, { sha: head, ahead: 0 }, pickMr(fromGithubPulls([pr(8)]), 'feat/x')), 'MR 열림');
 });
 
 // ---- fixtures: herdr 0.9.5 list JSON shape (one line, result.tabs / result.agents). Paths and ids are fake. ----
@@ -251,25 +336,32 @@ test('formatClock: local HH:MM:SS, two digits each', () => {
 
 test('headLine: watch run shows refresh time, interval and last GitLab read time', () => {
   const out = headLine({
-    refreshed: new Date(2026, 11, 3, 17, 42, 15), watchSec: 15, gitlabAt: new Date(2026, 11, 3, 17, 41, 30), gitlabFailed: [],
+    refreshed: new Date(2026, 11, 3, 17, 42, 15), watchSec: 15, source: 'gitlab', mrAt: new Date(2026, 11, 3, 17, 41, 30), mrFailed: [],
   });
   assert.equal(out, 'track-board | refreshed 17:42:15 | every 15s | gitlab 17:41:30');
 });
 
 test('headLine: failed GitLab read is marked with the failed repos', () => {
   const at = new Date(2026, 11, 3, 17, 41, 30);
-  const base = { refreshed: new Date(2026, 11, 3, 17, 42, 15), watchSec: 15, gitlabAt: at };
-  assert.equal(headLine({ ...base, gitlabFailed: ['api'] }), 'track-board | refreshed 17:42:15 | every 15s | gitlab 17:41:30 FAILED(api)');
-  assert.equal(headLine({ ...base, gitlabFailed: ['web', 'api'] }), 'track-board | refreshed 17:42:15 | every 15s | gitlab 17:41:30 FAILED(web,api)');
+  const base = { refreshed: new Date(2026, 11, 3, 17, 42, 15), watchSec: 15, source: 'gitlab', mrAt: at };
+  assert.equal(headLine({ ...base, mrFailed: ['api'] }), 'track-board | refreshed 17:42:15 | every 15s | gitlab 17:41:30 FAILED(api)');
+  assert.equal(headLine({ ...base, mrFailed: ['web', 'api'] }), 'track-board | refreshed 17:42:15 | every 15s | gitlab 17:41:30 FAILED(web,api)');
+});
+
+test('headLine: GitHub source is named github', () => {
+  const out = headLine({
+    refreshed: new Date(2026, 11, 3, 17, 42, 15), watchSec: 15, source: 'github', mrAt: new Date(2026, 11, 3, 17, 40, 0), mrFailed: ['web'],
+  });
+  assert.equal(out, 'track-board | refreshed 17:42:15 | every 15s | github 17:40:00 FAILED(web)');
 });
 
 test('headLine: one run says once; no GitLab read yet -> gitlab -', () => {
-  const out = headLine({ refreshed: new Date(2026, 11, 3, 8, 0, 5), watchSec: null, gitlabAt: null, gitlabFailed: [] });
+  const out = headLine({ refreshed: new Date(2026, 11, 3, 8, 0, 5), watchSec: null, source: 'gitlab', mrAt: null, mrFailed: [] });
   assert.equal(out, 'track-board | refreshed 08:00:05 | once | gitlab -');
 });
 
 test('headLine: ASCII only, so herdr panes show it without width problems', () => {
-  const out = headLine({ refreshed: new Date(), watchSec: 3, gitlabAt: new Date(), gitlabFailed: ['web'] });
+  const out = headLine({ refreshed: new Date(), watchSec: 3, source: 'github', mrAt: new Date(), mrFailed: ['web'] });
   assert.equal(/^[\x20-\x7e]*$/.test(out), true);
 });
 

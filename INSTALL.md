@@ -11,7 +11,7 @@
 | git | 예 | `git --version` |
 | Node.js | 예 | `node --version` (검증은 v24 에서 했다) |
 | herdr | 아니오 | `herdr --version`. 없으면 작업 세션 창을 사람이 연다 |
-| glab | 아니오 | `glab --version`. 없으면 현황 칸의 MR 칸이 `?` 다 |
+| glab | 아니오 | `glab --version`. GitLab 을 쓸 때만 필요하다. 없으면 현황 칸의 MR 칸이 `?` 다. GitHub 는 도구 없이 Node 로 읽는다 |
 | graft | 아니오 | `graft --version`. 없으면 graft 단계를 건너뛴다 |
 
 - FE 레포와 BE 레포가 같은 폴더 아래에 형제로 있어야 한다.
@@ -83,6 +83,13 @@
      ```
    - 프로젝트 id 자리에 URL 인코딩한 경로(예: `"group%2Fmyapp-web"`)를 써도 된다.
    - `glab` 은 그 호스트에 로그인돼 있어야 한다(`glab auth status`).
+   - GitHub 를 쓰고 현황 칸의 MR 칸을 보려면, 사용자에게 두 레포의 `<owner>/<repo>` 를 묻는다. 그 값으로 `github` 키를 더한다.
+     ```json
+     "github": { "repos": { "web": "<owner>/<FE 레포>", "api": "<owner>/<BE 레포>" } }
+     ```
+   - `gitlab` 과 `github` 는 함께 적지 않는다. 함께 적으면 현황 칸이 `ERROR: settings` 로 끝난다.
+   - 비공개 레포이면, 환경 변수 `GITHUB_TOKEN` 에 읽기 권한 토큰을 둔다. 공개 레포는 토큰 없이 읽힌다.
+   - 토큰 값은 설정 파일과 대화에 적지 않는다. 사용자가 환경 변수로 직접 넣는다.
 3. 현황판을 1회 실행한다.
    ```
    node ~/.claude/skills/control-session/pair-status.mjs
@@ -103,6 +110,7 @@
    ```
    - 종료코드 0 이고 첫 줄이 `track-board` 로 시작하면, 통과다.
    - `gitlab` 키를 넣었는데 MR 칸이 모두 `?` 이고 머리 줄에 `FAILED` 가 있으면, `glab` 로그인과 프로젝트 id 를 확인한다.
+   - `github` 키를 넣었는데 머리 줄에 `FAILED` 가 있으면, `<owner>/<repo>` 철자를 확인한다. 비공개 레포이면 `GITHUB_TOKEN` 을 확인한다.
 
 - 환경 변수 `SESSION_KIT_WORKSPACE` · `SESSION_KIT_FE_REPO` · `SESSION_KIT_BE_REPO` 는 설정 파일보다 앞선다.
 - 설정 파일을 다른 자리에 두려면, `SESSION_KIT_CONFIG` 에 그 경로를 준다.

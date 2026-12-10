@@ -71,7 +71,7 @@ FE 레포와 BE 레포를 함께 고치는 서비스였습니다. 처음에는 F
 | `/pair-status` 커맨드 | 그 창의 대화 | 어느 창에서나 짝 상태와 손볼 행을 볼 때 |
 | `/track-board` 커맨드 (현황 칸) | herdr 칸 하나 | 트랙 표를 띄워 두고 주기마다 다시 볼 때 |
 
-현황 칸은 행마다 탭 이름 · 트랙 · 브랜치 · 시작 시각 · 푸시 상태 · MR · 상태(`진행` · `푸시됨` · `MR 열림` · `끝`)를 보여 줍니다. 세션의 자기 보고가 아니라 git 과 GitLab 에서 읽은 값입니다. GitLab 설정이 없으면 MR 칸은 `?` 로 남고, 나머지는 그대로 보입니다.
+현황 칸은 행마다 탭 이름 · 트랙 · 브랜치 · 시작 시각 · 푸시 상태 · MR · 상태(`진행` · `푸시됨` · `MR 열림` · `끝`)를 보여 줍니다. 세션의 자기 보고가 아니라 git 과 GitLab 또는 GitHub 에서 읽은 값입니다. 둘 다 설정하지 않으면 MR 칸은 `?` 로 남고, 나머지는 그대로 보입니다.
 
 ## 현황판은 무엇을 보여 주나요?
 
@@ -120,7 +120,7 @@ plan-search same=- DIRTY:api,UNPUSHED:api,BLOCKED:api,DECIDE:api
 1. 전제를 확인한다: Claude Code · git · Node.js. 선택: herdr · glab · graft.
 2. FE 레포 · BE 레포 이름과 작업공간 폴더를 정한다.
 3. 스킬 두 개를 `~/.claude/skills/` 에, 커맨드 두 개를 `~/.claude/commands/` 에 복사한다.
-4. `session-kit.config.json` 에 이름과 폴더를 적는다. GitLab MR 칸을 쓰면 `gitlab` 도 적는다.
+4. `session-kit.config.json` 에 이름과 폴더를 적는다. MR 칸을 쓰면 `gitlab` 이나 `github` 중 하나를 적는다.
 5. 두 원본 폴더의 `CLAUDE.local.md` 에 트랙 제안 절을 넣는다.
 6. (선택) 이어받기 명령 분기 · graft 대책 · 시험 중 훅을 넣는다.
 7. FE 원본 폴더에서 「세션 현황」이라고 말해 확인한다.
@@ -135,7 +135,7 @@ plan-search same=- DIRTY:api,UNPUSHED:api,BLOCKED:api,DECIDE:api
 | git | 예 | 워크트리 · 현황판 |
 | Node.js | 예 | `pair-status.mjs` · `track-board.mjs` · 훅. 검증은 v24 에서 했다 |
 | herdr | 아니오 | 작업 세션 창을 자동으로 연다. 현황 칸을 띄운다. 없으면 `cd <워크트리> && claude` 한 줄을 받는다 |
-| glab | 아니오 | 현황 칸의 MR 칸을 GitLab 에서 읽는다. 없으면 MR 칸이 `?` 다 |
+| glab | 아니오 | 현황 칸의 MR 칸을 GitLab 에서 읽는다. 없으면 MR 칸이 `?` 다. GitHub PR 은 glab 없이 읽는다 |
 | graft | 아니오 | 코드 색인 도구. 쓰면 워크트리마다 stamp 를 복사한다 |
 
 herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 나눠 띄우는 도구입니다. 없어도 모든 절차가 돌아가고, 창을 사람이 직접 엽니다.
@@ -186,6 +186,7 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 
 - 2026-12-03 재설계를 반영했다. 관제 창 비상설 · 지시 중계 없음 · 창마다 공유 메모리 쓰기 · 시험 세션 · 현황 칸이다.
 - 스킬 두 개 · 현황판 · 현황 칸은 실제로 쓰는 중이다.
-- 현황 칸 `--open` 은 Windows 에서만 검증했다. MR 원천은 GitLab 하나다.
+- 현황 칸 `--open` 은 Windows 에서만 검증했다.
+- 현황 칸 MR 원천은 GitLab 또는 GitHub 다. GitHub 는 공개 레포 인증 없는 읽기만 실제로 돌려 봤다.
 - `hooks/sibling-read-nudge.cjs` 는 시험 중이다(효과 판정 전). 선택 사항이다.
 - 숫자(git 명령 약 22회 · 새 세션 약 88k 토큰)는 원래 환경의 실측값이다. 환경마다 다르다.

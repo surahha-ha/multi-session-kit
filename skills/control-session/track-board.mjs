@@ -1,12 +1,16 @@
 #!/usr/bin/env node
 // Track board: one line per worktree side (web / api) with herdr tab label, start time, push state, MR and status.
-// Read-only: local git through pair-status (no fetch), `herdr tab list` / `herdr agent list`, GitLab GET through `glab api` (optional).
+// Read-only: local git through pair-status (no fetch), `herdr tab list` / `herdr agent list`,
+// and one optional MR source: GitLab GET through `glab api`, or GitHub GET through the built-in fetch.
 // Exception: `--open` creates or focuses a herdr tab and starts the watch in it.
-// Pure functions are exported; git, herdr, glab and file-system calls live in the outer layer only.
+// Pure functions are exported; git, herdr, glab, network and file-system calls live in the outer layer only.
 //
 // Settings: the same JSON file as pair-status.mjs (`readSettingsFile`). Optional keys read here:
 //   "baseBranch": "develop"                                          the branch MRs go to
-//   "gitlab": { "host": "<gitlab host>", "projects": { "web": <id>, "api": <id> } }   omit -> MR cells stay ?
+//   "gitlab": { "host": "<gitlab host>", "projects": { "web": <id>, "api": <id> } }
+//   "github": { "repos": { "web": "<owner>/<repo>", "api": "<owner>/<repo>" } }
+// Set at most one of gitlab / github; neither -> MR cells stay ?.
+// GitHub token: env GITHUB_TOKEN (optional). Without it the calls are unauthenticated (public repos only).
 import { execFile } from 'node:child_process';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -14,7 +18,10 @@ import { fileURLToPath } from 'node:url';
 import { collectRows, findRepos, git, isMissing, readSettingsFile, upstreamText } from './pair-status.mjs';
 
 const DEFAULT_BASE_BRANCH = 'develop';
-const GITLAB_INTERVAL_MS = 60 * 1000;
+const MR_INTERVAL_MS = 60 * 1000;
+// GitHub allows 60 unauthenticated requests per hour per IP. Two repos every 5 minutes use 24 of them.
+const GITHUB_ANON_INTERVAL_MS = 5 * 60 * 1000;
+const GITHUB_API = 'https://api.github.com';
 const DEFAULT_WATCH_SEC = 15;
 const RUN_TIMEOUT_MS = 20 * 1000;
 const OPEN_WAIT_MS = 15 * 1000;
@@ -24,24 +31,79 @@ export const HEADER = ['탭 이름', '트랙', '레포', '브랜치', '시작', 
 
 // ---- settings ----
 
+const OWNER_REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+
 /**
- * Settings file object -> { baseBranch, gitlab }. gitlab is null when the key is absent (no MR source).
- * A `gitlab` key without host, projects.web and projects.api is an error, so a typo does not hide every MR.
+ * Settings file object -> { baseBranch, gitlab, github }. gitlab and github are null when the key is absent.
+ * A malformed `gitlab` or `github` key is an error, so a typo does not hide every MR. Both keys set is an error.
  */
 export function boardSettings(file) {
   const baseBranch = typeof file.baseBranch === 'string' && file.baseBranch ? file.baseBranch : DEFAULT_BASE_BRANCH;
-  if (file.gitlab === undefined || file.gitlab === null) return { baseBranch, gitlab: null };
-  const g = file.gitlab;
-  const has = (v) => (typeof v === 'string' && v !== '') || Number.isInteger(v);
-  if (!has(g.host) || !g.projects || !has(g.projects.web) || !has(g.projects.api)) {
-    throw new Error('settings gitlab: needs "host" and "projects": { "web", "api" }');
+  const absent = (v) => v === undefined || v === null;
+  if (!absent(file.gitlab) && !absent(file.github)) throw new Error('settings: set "gitlab" or "github", not both');
+  let gitlab = null;
+  if (!absent(file.gitlab)) {
+    const g = file.gitlab;
+    const has = (v) => (typeof v === 'string' && v !== '') || Number.isInteger(v);
+    if (!has(g.host) || !g.projects || !has(g.projects.web) || !has(g.projects.api)) {
+      throw new Error('settings gitlab: needs "host" and "projects": { "web", "api" }');
+    }
+    gitlab = { host: g.host, projects: { web: String(g.projects.web), api: String(g.projects.api) } };
   }
-  return { baseBranch, gitlab: { host: g.host, projects: { web: String(g.projects.web), api: String(g.projects.api) } } };
+  let github = null;
+  if (!absent(file.github)) {
+    const r = file.github.repos;
+    if (!r || !OWNER_REPO.test(r.web) || !OWNER_REPO.test(r.api)) {
+      throw new Error('settings github: needs "repos": { "web": "<owner>/<repo>", "api": "<owner>/<repo>" }');
+    }
+    github = { repos: { web: r.web, api: r.api } };
+  }
+  return { baseBranch, gitlab, github };
 }
 
 /** GitLab API path tail: MRs to the base branch, latest updated first, first page only. */
 export function mrQuery(baseBranch) {
   return `merge_requests?state=all&target_branch=${encodeURIComponent(baseBranch)}&order_by=updated_at&per_page=100`;
+}
+
+/** GitHub API path tail: PRs to the base branch, latest updated first, first page only. */
+export function prQuery(baseBranch) {
+  return `pulls?state=all&base=${encodeURIComponent(baseBranch)}&sort=updated&direction=desc&per_page=100`;
+}
+
+/** GitHub request headers. Authorization only when a token is given. */
+export function githubHeaders(token) {
+  return {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'session-kit-track-board',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
+
+/** Milliseconds between MR reads: longer for GitHub without a token, so the hourly limit is not used up. */
+export function mrIntervalMs(settings, token) {
+  return settings.github && !token ? GITHUB_ANON_INTERVAL_MS : MR_INTERVAL_MS;
+}
+
+/**
+ * GitHub PR list -> the MR shape that pickMr, mrCell and judgeStatus read; null when it is not a list.
+ * state: merged_at set -> merged, open -> opened, else closed. sha: the PR head commit.
+ * A PR from a fork gets no source_branch, so a fork branch with the same name never matches a local branch.
+ */
+export function fromGithubPulls(list) {
+  if (!Array.isArray(list)) return null;
+  return list.map((p) => {
+    const sameRepo = Boolean(p.head && p.head.repo && p.base && p.base.repo && p.head.repo.full_name === p.base.repo.full_name);
+    return {
+      iid: p.number,
+      mark: '#',
+      state: p.merged_at ? 'merged' : p.state === 'open' ? 'opened' : 'closed',
+      sha: p.head ? p.head.sha : null,
+      source_branch: sameRepo ? p.head.ref : null,
+      target_branch: p.base ? p.base.ref : null,
+      updated_at: p.updated_at,
+    };
+  });
 }
 
 // ---- herdr tab label ----
@@ -122,8 +184,8 @@ export function isPushed(origin) {
 }
 
 /**
- * GitLab MR list -> the latest MR (updated_at, then iid) from `branch` to `base`.
- * null when there is none or no branch; undefined when the list is unknown (null: GitLab failed or not set).
+ * MR list (GitLab, or GitHub through fromGithubPulls) -> the latest MR (updated_at, then iid) from `branch` to `base`.
+ * null when there is none or no branch; undefined when the list is unknown (null: the MR source failed or is not set).
  */
 export function pickMr(mrs, branch, base = DEFAULT_BASE_BRANCH) {
   if (!branch) return null;
@@ -133,11 +195,11 @@ export function pickMr(mrs, branch, base = DEFAULT_BASE_BRANCH) {
   return mine[0] || null;
 }
 
-/** MR cell: '?' unknown, '-' none, else `!<iid> <state>`. */
+/** MR cell: '?' unknown, '-' none, else `!<iid> <state>` (GitLab) or `#<number> <state>` (GitHub). */
 export function mrCell(mr) {
   if (mr === undefined) return '?';
   if (mr === null) return '-';
-  return `!${mr.iid} ${mr.state}`;
+  return `${mr.mark || '!'}${mr.iid} ${mr.state}`;
 }
 
 /**
@@ -206,15 +268,15 @@ export function formatClock(d) {
 
 /**
  * Head line above the table (ASCII only), so a redraw shows even when no cell changed.
- * refreshed: Date of this frame. watchSec: null for one run. gitlabAt: Date of the last GitLab read, null before any or when not set.
- * gitlabFailed: repos ('web' / 'api') whose last read failed.
+ * refreshed: Date of this frame. watchSec: null for one run. source: 'gitlab' or 'github' (gitlab when none is set).
+ * mrAt: Date of the last MR read, null before any or when not set. mrFailed: repos ('web' / 'api') whose last read failed.
  * Example: `track-board | refreshed 17:42:15 | every 15s | gitlab 17:41:30 FAILED(api)`.
  */
-export function headLine({ refreshed, watchSec, gitlabAt, gitlabFailed }) {
+export function headLine({ refreshed, watchSec, source, mrAt, mrFailed }) {
   const every = watchSec === null ? 'once' : `every ${watchSec}s`;
-  let gitlab = '-';
-  if (gitlabAt) gitlab = formatClock(gitlabAt) + (gitlabFailed.length ? ` FAILED(${gitlabFailed.join(',')})` : '');
-  return `track-board | refreshed ${formatClock(refreshed)} | ${every} | gitlab ${gitlab}`;
+  let read = '-';
+  if (mrAt) read = formatClock(mrAt) + (mrFailed.length ? ` FAILED(${mrFailed.join(',')})` : '');
+  return `track-board | refreshed ${formatClock(refreshed)} | ${every} | ${source} ${read}`;
 }
 
 /**
@@ -311,6 +373,27 @@ async function readMrs(host, project, query) {
   }
 }
 
+// The token goes only into the request header. Errors are not printed, so it cannot reach the screen.
+async function readPulls(repo, query, token) {
+  try {
+    const res = await fetch(`${GITHUB_API}/repos/${repo}/${query}`, {
+      headers: githubHeaders(token), signal: AbortSignal.timeout(RUN_TIMEOUT_MS),
+    });
+    return res.ok ? fromGithubPulls(await res.json()) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** MR lists { web, api } from the one MR source in settings; a list is null when its read failed. */
+async function readMrLists(settings, token) {
+  const read = settings.github
+    ? (r) => readPulls(settings.github.repos[r], prQuery(settings.baseBranch), token)
+    : (r) => readMrs(settings.gitlab.host, settings.gitlab.projects[r], mrQuery(settings.baseBranch));
+  const [web, api] = await Promise.all([read('web'), read('api')]);
+  return { web, api };
+}
+
 /** { sha, ahead } of refs/remotes/origin/<branch> against refs/heads/<branch>; sha null when that ref is absent. */
 async function readOrigin(side) {
   if (!side.branch || isMissing(side)) return { sha: null, ahead: null };
@@ -345,13 +428,11 @@ async function readStart(side, root) {
 }
 
 async function frame(state, now, settings) {
-  if (settings.gitlab && now - state.gitlabAt >= GITLAB_INTERVAL_MS) {
-    state.gitlabAt = now;
-    const { host, projects } = settings.gitlab;
-    const query = mrQuery(settings.baseBranch);
-    const [web, api] = await Promise.all([readMrs(host, projects.web, query), readMrs(host, projects.api, query)]);
-    state.mrs = { web, api };
-    state.gitlabFailed = ['web', 'api'].filter((r) => state.mrs[r] === null);
+  const token = process.env.GITHUB_TOKEN;
+  if ((settings.gitlab || settings.github) && now - state.mrAt >= mrIntervalMs(settings, token)) {
+    state.mrAt = now;
+    state.mrs = await readMrLists(settings, token);
+    state.mrFailed = ['web', 'api'].filter((r) => state.mrs[r] === null);
   }
   const [{ rows }, tabs] = await Promise.all([collectRows(), readTabs()]);
   const sides = new Map();
@@ -371,8 +452,9 @@ async function screen(state, watchSec, now, settings) {
   } catch (err) {
     body = `ERROR: ${err.message}`;
   }
-  const gitlabAt = Number.isFinite(state.gitlabAt) ? new Date(state.gitlabAt) : null;
-  return `${headLine({ refreshed: new Date(now), watchSec, gitlabAt, gitlabFailed: state.gitlabFailed })}\n${body}`;
+  const mrAt = Number.isFinite(state.mrAt) ? new Date(state.mrAt) : null;
+  const source = settings.github ? 'github' : 'gitlab';
+  return `${headLine({ refreshed: new Date(now), watchSec, source, mrAt, mrFailed: state.mrFailed })}\n${body}`;
 }
 
 /** `herdr <args>` -> `result` of its JSON, or null when it prints nothing. */
@@ -446,7 +528,7 @@ async function main() {
     return;
   }
   const settings = boardSettings(readSettingsFile());
-  const state = { gitlabAt: -Infinity, gitlabFailed: [], mrs: { web: null, api: null } };
+  const state = { mrAt: -Infinity, mrFailed: [], mrs: { web: null, api: null } };
   if (watchSec === null) {
     console.log(await screen(state, null, Date.now(), settings));
     return;

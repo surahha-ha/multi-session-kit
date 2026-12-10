@@ -191,9 +191,30 @@ description: 작업 세션 시작·종료 절차 — 짝 워크트리 하나에�
 9. 사용자에게 보고한다.
    - 보고 항목: MR 번호(`iid`) · 병합 커밋 · `is-ancestor` 종료코드 · 충족한 조건(A · B · 사용자 승인).
 
-- GitHub 를 쓰면, 같은 원칙을 따른다. 확인한 head sha 로만 병합한다.
-  - 예: `gh api -X PUT repos/<owner>/<repo>/pulls/<번호>/merge -f sha=<sha>`.
-  - 미확인: 이 키트는 GitHub 판 절차를 실행하지 않았다.
+- GitHub 를 쓰면, 같은 원칙을 따른다. 확인한 head sha 로만 병합한다. 위 「절차」의 4 ~ 7 단계를 아래로 바꾼다.
+  1. PR 을 만든다.
+     ```bash
+     gh api -X POST "repos/<owner>/<repo>/pulls" \
+       -f head=<브랜치> -f base=<기본 브랜치> -f title="<제목>"
+     ```
+  2. 응답의 `number` 를 적는다. PR 을 다시 읽어 `mergeable` 을 본다.
+     ```bash
+     gh api "repos/<owner>/<repo>/pulls/<번호>"
+     ```
+     - `mergeable` 이 `null` 이면, GitHub 가 아직 계산 중이다. 잠시 뒤 다시 읽는다.
+     - `mergeable` 이 `false` 이면, 멈추고 사용자에게 보고한다.
+  3. 「절차」 2 단계에서 적은 sha 로 병합한다.
+     ```bash
+     gh api -X PUT "repos/<owner>/<repo>/pulls/<번호>/merge" -f sha=<sha>
+     ```
+     - `-X` 를 꼭 준다. `-f` 가 있으면 `gh api` 의 기본 메서드가 POST 가 된다.
+     - `-f` 값은 요청 본문으로 간다. `sha` 는 PR head 가 이 값과 같을 때만 병합하게 한다.
+  4. 응답의 `"merged": true` 와 `sha` 를 확인한다. 이 `sha` 가 병합 커밋이다. 「절차」 8 단계의 `<merge_commit_sha>` 자리에 쓴다.
+     - 405 는 병합할 수 없다는 뜻이다. 409 는 PR head 가 `sha` 와 다르다는 뜻이다.
+     - 오류 응답이면, 멈추고 응답 원문을 사용자에게 보고한다.
+  - 병합 전 PR 의 `merge_commit_sha` 는 시험 병합 커밋이다. 병합 커밋으로 쓰지 않는다.
+  - 근거: GitHub 문서 「REST API endpoints for pull requests」의 Create · Get · Merge a pull request. `gh api` 매뉴얼의 `-f` · `--method` 설명.
+  - 미확인: 이 키트는 GitHub 판 병합 절차를 실행하지 않았다.
 
 완료 기준: 병합했으면, 보고에 위 네 항목이 있다. 멈췄으면, 보고에 멈춘 단계와 응답 원문이 있다.
 

@@ -76,7 +76,7 @@ FE 레포와 BE 레포를 함께 고치는 서비스였습니다. 처음에는 F
 | `/pair-status` 커맨드 | 그 창의 대화 | 어느 창에서나 짝 상태와 손볼 행을 볼 때 |
 | `/track-board` 커맨드 (현황 칸) | herdr 칸 하나 | 트랙 표를 띄워 두고 주기마다 다시 볼 때 |
 
-현황 칸은 행마다 탭 이름 · 트랙 · 브랜치 · 시작 시각 · 푸시 상태 · MR · 상태(`진행` · `푸시됨` · `MR 열림` · `끝`)를 보여 줍니다. 세션의 자기 보고가 아니라 git 과 GitLab 에서 읽은 값입니다. GitLab 설정이 없으면 MR 칸은 `?` 로 남고, 나머지는 그대로 보입니다.
+현황 칸은 행마다 탭 이름 · 트랙 · 브랜치 · 시작 시각 · 푸시 상태 · MR · 상태(`진행` · `푸시됨` · `MR 열림` · `끝`)를 보여 줍니다. 세션의 자기 보고가 아니라 git 과 GitLab 또는 GitHub 에서 읽은 값입니다. 둘 다 설정하지 않으면 MR 칸은 `?` 로 남고, 나머지는 그대로 보입니다.
 
 ### 현황판은 무엇을 보여 주나요?
 
@@ -125,7 +125,7 @@ plan-search same=- DIRTY:api,UNPUSHED:api,BLOCKED:api,DECIDE:api
 1. 전제를 확인한다: Claude Code · git · Node.js. 선택: herdr · glab · graft.
 2. FE 레포 · BE 레포 이름과 작업공간 폴더를 정한다.
 3. 스킬 두 개를 `~/.claude/skills/` 에, 커맨드 두 개를 `~/.claude/commands/` 에 복사한다.
-4. `session-kit.config.json` 에 이름과 폴더를 적는다. GitLab MR 칸을 쓰면 `gitlab` 도 적는다.
+4. `session-kit.config.json` 에 이름과 폴더를 적는다. MR 칸을 쓰면 `gitlab` 이나 `github` 중 하나를 적는다.
 5. 두 원본 폴더의 `CLAUDE.local.md` 에 트랙 제안 절을 넣는다.
 6. (선택) 이어받기 명령 분기 · graft 대책 · 시험 중 훅을 넣는다.
 7. FE 원본 폴더에서 「세션 현황」이라고 말해 확인한다.
@@ -140,7 +140,7 @@ plan-search same=- DIRTY:api,UNPUSHED:api,BLOCKED:api,DECIDE:api
 | git | 예 | 워크트리 · 현황판 |
 | Node.js | 예 | `pair-status.mjs` · `track-board.mjs` · 훅. 검증은 v24 에서 했다 |
 | herdr | 아니오 | 작업 세션 창을 자동으로 연다. 현황 칸을 띄운다. 없으면 `cd <워크트리> && claude` 한 줄을 받는다 |
-| glab | 아니오 | 현황 칸의 MR 칸을 GitLab 에서 읽는다. 없으면 MR 칸이 `?` 다 |
+| glab | 아니오 | 현황 칸의 MR 칸을 GitLab 에서 읽는다. 없으면 MR 칸이 `?` 다. GitHub PR 은 glab 없이 읽는다 |
 | graft | 아니오 | 코드 색인 도구. 쓰면 워크트리마다 stamp 를 복사한다 |
 
 herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 나눠 띄우는 도구입니다. 없어도 모든 절차가 돌아가고, 창을 사람이 직접 엽니다.
@@ -191,7 +191,8 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 
 - 2026-12-03 재설계를 반영했다. 관제 창 비상설 · 지시 중계 없음 · 창마다 공유 메모리 쓰기 · 시험 세션 · 현황 칸이다.
 - 스킬 두 개 · 현황판 · 현황 칸은 실제로 쓰는 중이다.
-- 현황 칸 `--open` 은 Windows 에서만 검증했다. MR 원천은 GitLab 하나다.
+- 현황 칸 `--open` 은 Windows 에서만 검증했다.
+- 현황 칸 MR 원천은 GitLab 또는 GitHub 다. GitHub 는 공개 레포 인증 없는 읽기만 실제로 돌려 봤다.
 - `hooks/sibling-read-nudge.cjs` 는 시험 중이다(효과 판정 전). 선택 사항이다.
 - 숫자(git 명령 약 22회 · 새 세션 약 88k 토큰)는 원래 환경의 실측값이다. 환경마다 다르다.
 
@@ -208,7 +209,7 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 | git | 예 | `git --version` |
 | Node.js | 예 | `node --version` (검증은 v24 에서 했다) |
 | herdr | 아니오 | `herdr --version`. 없으면 작업 세션 창을 사람이 연다 |
-| glab | 아니오 | `glab --version`. 없으면 현황 칸의 MR 칸이 `?` 다 |
+| glab | 아니오 | `glab --version`. GitLab 을 쓸 때만 필요하다. 없으면 현황 칸의 MR 칸이 `?` 다. GitHub 는 도구 없이 Node 로 읽는다 |
 | graft | 아니오 | `graft --version`. 없으면 graft 단계를 건너뛴다 |
 
 - FE 레포와 BE 레포가 같은 폴더 아래에 형제로 있어야 한다.
@@ -280,6 +281,13 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
      ```
    - 프로젝트 id 자리에 URL 인코딩한 경로(예: `"group%2Fmyapp-web"`)를 써도 된다.
    - `glab` 은 그 호스트에 로그인돼 있어야 한다(`glab auth status`).
+   - GitHub 를 쓰고 현황 칸의 MR 칸을 보려면, 사용자에게 두 레포의 `<owner>/<repo>` 를 묻는다. 그 값으로 `github` 키를 더한다.
+     ```json
+     "github": { "repos": { "web": "<owner>/<FE 레포>", "api": "<owner>/<BE 레포>" } }
+     ```
+   - `gitlab` 과 `github` 는 함께 적지 않는다. 함께 적으면 현황 칸이 `ERROR: settings` 로 끝난다.
+   - 비공개 레포이면, 환경 변수 `GITHUB_TOKEN` 에 읽기 권한 토큰을 둔다. 공개 레포는 토큰 없이 읽힌다.
+   - 토큰 값은 설정 파일과 대화에 적지 않는다. 사용자가 환경 변수로 직접 넣는다.
 3. 현황판을 1회 실행한다.
    ```
    node ~/.claude/skills/control-session/pair-status.mjs
@@ -300,6 +308,7 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
    ```
    - 종료코드 0 이고 첫 줄이 `track-board` 로 시작하면, 통과다.
    - `gitlab` 키를 넣었는데 MR 칸이 모두 `?` 이고 머리 줄에 `FAILED` 가 있으면, `glab` 로그인과 프로젝트 id 를 확인한다.
+   - `github` 키를 넣었는데 머리 줄에 `FAILED` 가 있으면, `<owner>/<repo>` 철자를 확인한다. 비공개 레포이면 `GITHUB_TOKEN` 을 확인한다.
 
 - 환경 변수 `SESSION_KIT_WORKSPACE` · `SESSION_KIT_FE_REPO` · `SESSION_KIT_BE_REPO` 는 설정 파일보다 앞선다.
 - 설정 파일을 다른 자리에 두려면, `SESSION_KIT_CONFIG` 에 그 경로를 준다.
@@ -427,7 +436,7 @@ description: 통합 세션(관제 창) 절차 — FE 원본 창에서 필요할 
 
 - 설정 파일은 이 스킬 폴더의 `session-kit.config.json` 이다.
 - 환경 변수 `SESSION_KIT_WORKSPACE` · `SESSION_KIT_FE_REPO` · `SESSION_KIT_BE_REPO` 가 있으면, 그 값이 설정 파일보다 앞선다.
-- 설정 `gitlab` 은 선택이다. 작업 현황 칸의 MR 칸만 쓴다. 꼴은 `track-board.mjs` 머리 주석에 있다.
+- 설정 `gitlab` · `github` 는 선택이다. 둘 중 하나만 쓴다. 작업 현황 칸의 MR 칸만 쓴다. 꼴은 `track-board.mjs` 머리 주석에 있다.
 - 원본 폴더는 `<WORKSPACE>/<app>-web` 과 `<WORKSPACE>/<app>-api` 다. 워크트리가 아닌 첫 체크아웃이다.
 
 ## 시작 절차
@@ -917,8 +926,8 @@ Windows 전용이다. `git worktree remove` 뒤 빈 폴더가 `Device or resourc
 
 `track-board.mjs` 는 트랙 진행을 표 하나로 보인다. 사용자가 herdr 칸 하나에 띄워 두고 본다.
 
-- 값은 git · herdr · GitLab(선택)에서 읽는다. 세션의 자기 보고는 읽지 않는다.
-- 읽기 전용이다. git 쓰기와 GitLab 쓰기를 하지 않는다.
+- 값은 git · herdr · MR 원천(선택: GitLab 또는 GitHub)에서 읽는다. 세션의 자기 보고는 읽지 않는다.
+- 읽기 전용이다. git 쓰기와 GitLab · GitHub 쓰기를 하지 않는다.
 - 근거: 2026-12-03 작업 현황 칸 결정. 원래 환경에서 한 결정이다.
 
 ### 말이나 커맨드로 띄운다
@@ -958,7 +967,8 @@ herdr 안의 창에서 「현황 칸 띄워 줘」라고 말한다. 또는 `/tra
 - 1회만 보려면, 인자 없이 실행한다. 표를 한 번 쓰고 끝난다.
 - 레포 자리는 `pair-status.mjs` 와 같은 설정에서 읽는다(`collectRows` · `findRepos`).
 - 인자가 틀리면, `ERROR: usage:` 줄을 쓰고 종료코드 1 로 끝난다.
-- 설정 `gitlab` 이 틀리면, `ERROR: settings gitlab:` 줄을 쓰고 종료코드 1 로 끝난다(`boardSettings`).
+- 설정 `gitlab` · `github` 가 틀리면, `ERROR: settings` 줄을 쓰고 종료코드 1 로 끝난다(`boardSettings`).
+  - 예: `github` 의 `repos.web` 이 `<owner>/<repo>` 꼴이 아니다. `gitlab` 과 `github` 를 함께 적었다.
 - 표를 만들다 실패하면, 머리 줄 아래에 `ERROR:` 줄을 쓴다(`screen`). watch 는 다음 주기에 다시 읽는다.
 
 ### 칸
@@ -973,7 +983,7 @@ herdr 안의 창에서 「현황 칸 띄워 줘」라고 말한다. 또는 `/tra
 | 브랜치 | 브랜치 이름 | `(detached <커밋 7자>)` |
 | 시작 | 워크트리 생성 시각(`MM-DD HH:mm`, 로컬 시각) | `-`: 원본 폴더다. 또는 시각을 읽지 못했다 |
 | 커밋/푸시 | 로컬 upstream ref 와 비교한 `+ahead/-behind` | `no-up` · `gone` · `-` 는 「출력 읽는 법」과 같다. `MISSING`: 폴더가 없다 |
-| MR | `<기본 브랜치>` 대상 최신 MR. `!<iid> <state>` 꼴 | `-`: MR 이 없다. `?`: GitLab 을 읽지 못했다. 또는 설정 `gitlab` 이 없다 |
+| MR | `<기본 브랜치>` 대상 최신 MR. GitLab 은 `!<iid> <state>`, GitHub 는 `#<번호> <state>` 꼴 | `-`: MR 이 없다. `?`: MR 원천을 읽지 못했다. 또는 설정 `gitlab` · `github` 가 없다 |
 | 상태 | 아래 「상태」의 4단어 중 하나 | `-`: 폴더가 없다 |
 
 - 탭 이름은 세션 cwd 가 워크트리 경로와 같을 때만 맞는다(`tabLabelsByPath` · `tabCell`).
@@ -985,6 +995,15 @@ herdr 안의 창에서 「현황 칸 띄워 줘」라고 말한다. 또는 `/tra
 - 첫 push 전에는 upstream 이 `origin/<기본 브랜치>` 일 수 있다. 그때 커밋/푸시 칸은 기본 브랜치와 비교한 값이다.
   - 푸시 여부는 「상태」 칸으로 본다.
 - MR 은 이 브랜치에서 `<기본 브랜치>` 로 가는 MR 중 가장 최근에 갱신된 것이다(`pickMr`).
+- GitHub PR 은 MR 과 같은 꼴로 바꿔 읽는다(`fromGithubPulls`). 이 문서에서 MR 은 GitHub PR 도 뜻한다.
+
+  | GitHub PR 필드 | 바꾼 값 |
+  | - | - |
+  | `merged_at` 이 있다 | `merged` |
+  | `merged_at` 이 없고 `state` 가 `open` 이다 | `opened` |
+  | 위 둘이 아니다 | `closed` |
+  | `head.sha` | MR `sha` |
+  | `head.ref`. `head.repo` 와 `base.repo` 의 `full_name` 이 같을 때만 | MR 의 출발 브랜치 |
 
 ### 상태
 
@@ -1009,8 +1028,8 @@ herdr 안의 창에서 「현황 칸 띄워 줘」라고 말한다. 또는 `/tra
 | - | - |
 | `refreshed` | 이 화면을 그린 시각 |
 | `every` | watch 주기(초). 1회 실행은 `once` 다 |
-| `gitlab` | GitLab 을 마지막으로 읽은 시각. 설정 `gitlab` 이 없으면 `-` 다 |
-| `FAILED(<레포>)` | 마지막 GitLab 읽기가 실패한 레포. `gitlab` 시각 뒤에 붙는다 |
+| `gitlab` · `github` | MR 원천 이름과 그 원천을 마지막으로 읽은 시각. 설정 `gitlab` · `github` 가 없으면 `gitlab -` 다 |
+| `FAILED(<레포>)` | 마지막 MR 읽기가 실패한 레포. 원천 시각 뒤에 붙는다 |
 
 - 칸 값이 그대로여도 `refreshed` 시각은 화면마다 바뀐다. 그래서 다시 그려졌는지 눈으로 가린다.
 
@@ -1021,21 +1040,34 @@ herdr 안의 창에서 「현황 칸 띄워 줘」라고 말한다. 또는 `/tra
 | 브랜치 · 커밋/푸시 · 상태의 푸시 판정 | 로컬 git. `git fetch` 를 하지 않는다 | 화면마다 |
 | 시작 | 로컬 git 폴더 생성 시각 · reflog | 처음 1회 |
 | 탭 이름 | `herdr tab list` · `herdr agent list` | 화면마다 |
-| MR · 상태의 `끝` · `MR 열림` | GitLab API GET(`glab api`, 설정의 `host` 를 `GITLAB_HOST` 로 준다). 설정 `gitlab` 이 있을 때만 | 프로젝트(web · api)당 1회, `GITLAB_INTERVAL_MS` 마다 |
+| MR · 상태의 `끝` · `MR 열림` (GitLab) | GitLab API GET(`glab api`, 설정의 `host` 를 `GITLAB_HOST` 로 준다). 설정 `gitlab` 이 있을 때만 | 프로젝트(web · api)당 1회, `MR_INTERVAL_MS` 마다 |
+| MR · 상태의 `끝` · `MR 열림` (GitHub) | GitHub REST API GET `/repos/<owner>/<repo>/pulls`(Node 내장 `fetch`). 설정 `github` 가 있을 때만 | 레포(web · api)당 1회. 토큰이 있으면 `MR_INTERVAL_MS`, 없으면 `GITHUB_ANON_INTERVAL_MS` 마다(`mrIntervalMs`) |
 
 - 스크립트는 fetch 하지 않는다. 다른 곳의 push 는 사용자가 fetch 해야 표에 들어간다.
   - 이 PC 의 워크트리에서 한 push 는 로컬 `origin/<브랜치>` ref 를 바꾼다. 그래서 다음 화면에 들어간다.
-- GitLab 호출은 `<기본 브랜치>` 대상 MR 목록의 첫 페이지만 읽는다(`mrQuery`). 브랜치는 로컬에서 맞춘다.
-- GitLab 읽기가 실패하면, 다음 `GITLAB_INTERVAL_MS` 주기까지 다시 부르지 않는다(`frame`).
-- herdr · glab 호출은 `RUN_TIMEOUT_MS` 가 지나면 실패로 센다(`run`).
+- MR 원천 호출은 `<기본 브랜치>` 대상 목록의 첫 페이지만 읽는다(GitLab `mrQuery` · GitHub `prQuery`). 브랜치는 로컬에서 맞춘다.
+- MR 읽기가 실패하면, 다음 주기까지 다시 부르지 않는다(`frame`).
+- herdr · glab · GitHub 호출은 `RUN_TIMEOUT_MS` 가 지나면 실패로 센다(`run` · `readPulls`).
+
+#### GitHub 인증
+
+- 환경 변수 `GITHUB_TOKEN` 이 있으면, 그 값을 `Authorization: Bearer` 헤더로 보낸다(`githubHeaders`).
+- `GITHUB_TOKEN` 이 없으면, 인증 없이 부른다. 공개 레포만 읽힌다.
+- 비공개 레포는 읽기 권한이 있는 토큰이 필요하다. 토큰이 없으면 머리 줄에 `FAILED` 가 붙는다.
+- 토큰 값은 화면과 로그에 쓰지 않는다. GitHub 호출의 오류 본문도 쓰지 않는다(`readPulls`).
+- 인증 없는 호출은 IP 마다 시간당 60회로 제한된다. 그래서 읽기 주기를 늘린다.
+  - 근거: GitHub 문서 「Rate limits for the REST API」(docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api).
+  - 같은 IP 의 다른 인증 없는 호출과 한도를 나눈다. 한도를 넘기면 `FAILED` 가 붙는다.
 
 ### 알려진 한계
 
-- GitLab 을 읽지 못하거나 설정 `gitlab` 이 없으면, MR 칸은 `?` 다. 상태는 git 만으로 정한다.
+- MR 원천을 읽지 못하거나 설정 `gitlab` · `github` 가 없으면, MR 칸은 `?` 다. 상태는 git 만으로 정한다.
   - 그래서 끝난 브랜치가 `푸시됨` 으로 보일 수 있다.
-- MR 원천은 GitLab 하나다. GitHub PR 은 읽지 않는다.
+- MR 원천은 설정 하나에 하나다. web · api 가 서로 다른 원천(GitLab 과 GitHub)이면 쓰지 못한다.
 - MR 목록 첫 페이지 밖의 MR 은 찾지 못한다. 그 행의 MR 칸은 `-` 다.
-  - 첫 페이지는 최근에 갱신된 MR 이다. 크기는 `mrQuery` 의 `per_page` 다.
+  - 첫 페이지는 최근에 갱신된 MR 이다. 크기는 `mrQuery` · `prQuery` 의 `per_page` 다.
+- 포크에서 온 GitHub PR 은 맞추지 않는다. 그 행의 MR 칸은 `-` 다.
+- GitHub 는 `github.com` 만 부른다(`GITHUB_API`). GitHub Enterprise Server 는 읽지 않는다.
 - 탭 이름 칸은 herdr 탭 `label` 이다. 탭 이름을 바꾸지 않으면, herdr 기본 숫자(`1` · `2`)가 나온다.
   - 세션 제목(`terminal_title`)이나 agent 이름으로 대신하지 않는다.
 - git 호출에는 timeout 이 없다(`pair-status.mjs` 의 `git`). git 이 멈추면, watch 도 멈춘다.
@@ -1052,7 +1084,7 @@ herdr 안의 창에서 「현황 칸 띄워 줘」라고 말한다. 또는 `/tra
 | - | - |
 | `pair-status.mjs` | 스크립트. 순수 함수(설정 · 파싱 · 짝 짓기 · 플래그 · 진행 파일 표)와 얇은 git · 파일 읽기 층 |
 | `pair-status.test.mjs` | 순수 함수 테스트와 임시 레포 1건 실행 테스트. `node --test <경로>` 로 돌린다 |
-| `track-board.mjs` | 작업 현황 칸 스크립트. 순수 함수(설정 · 탭 이름 · 시작 · 상태 · 표 · `--open` 판정)와 얇은 git · herdr · glab · 프로세스 표 층. `pair-status.mjs` 의 `collectRows` · `findRepos` · `readSettingsFile` 을 쓴다 |
+| `track-board.mjs` | 작업 현황 칸 스크립트. 순수 함수(설정 · 탭 이름 · 시작 · MR 원천 · 상태 · 표 · `--open` 판정)와 얇은 git · herdr · glab · GitHub `fetch` · 프로세스 표 층. `pair-status.mjs` 의 `collectRows` · `findRepos` · `readSettingsFile` 을 쓴다 |
 | `track-board.test.mjs` | `track-board.mjs` 순수 함수 테스트. `node --test <경로>` 로 돌린다 |
 | `find-cwd.ps1` | Windows 전용. cwd 에 주어진 문자열이 든 프로세스를 나열한다. 읽기 전용. ASCII 전용 |
 | `session-kit.config.example.json` | 설정 예시. 복사해 `session-kit.config.json` 으로 쓴다 |
@@ -1892,13 +1924,17 @@ test('sideFlags + rowFlags: DECIDE when any parsed file has decide > 0, after BL
 ```js
 #!/usr/bin/env node
 // Track board: one line per worktree side (web / api) with herdr tab label, start time, push state, MR and status.
-// Read-only: local git through pair-status (no fetch), `herdr tab list` / `herdr agent list`, GitLab GET through `glab api` (optional).
+// Read-only: local git through pair-status (no fetch), `herdr tab list` / `herdr agent list`,
+// and one optional MR source: GitLab GET through `glab api`, or GitHub GET through the built-in fetch.
 // Exception: `--open` creates or focuses a herdr tab and starts the watch in it.
-// Pure functions are exported; git, herdr, glab and file-system calls live in the outer layer only.
+// Pure functions are exported; git, herdr, glab, network and file-system calls live in the outer layer only.
 //
 // Settings: the same JSON file as pair-status.mjs (`readSettingsFile`). Optional keys read here:
 //   "baseBranch": "develop"                                          the branch MRs go to
-//   "gitlab": { "host": "<gitlab host>", "projects": { "web": <id>, "api": <id> } }   omit -> MR cells stay ?
+//   "gitlab": { "host": "<gitlab host>", "projects": { "web": <id>, "api": <id> } }
+//   "github": { "repos": { "web": "<owner>/<repo>", "api": "<owner>/<repo>" } }
+// Set at most one of gitlab / github; neither -> MR cells stay ?.
+// GitHub token: env GITHUB_TOKEN (optional). Without it the calls are unauthenticated (public repos only).
 import { execFile } from 'node:child_process';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -1906,7 +1942,10 @@ import { fileURLToPath } from 'node:url';
 import { collectRows, findRepos, git, isMissing, readSettingsFile, upstreamText } from './pair-status.mjs';
 
 const DEFAULT_BASE_BRANCH = 'develop';
-const GITLAB_INTERVAL_MS = 60 * 1000;
+const MR_INTERVAL_MS = 60 * 1000;
+// GitHub allows 60 unauthenticated requests per hour per IP. Two repos every 5 minutes use 24 of them.
+const GITHUB_ANON_INTERVAL_MS = 5 * 60 * 1000;
+const GITHUB_API = 'https://api.github.com';
 const DEFAULT_WATCH_SEC = 15;
 const RUN_TIMEOUT_MS = 20 * 1000;
 const OPEN_WAIT_MS = 15 * 1000;
@@ -1916,24 +1955,79 @@ export const HEADER = ['탭 이름', '트랙', '레포', '브랜치', '시작', 
 
 // ---- settings ----
 
+const OWNER_REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+
 /**
- * Settings file object -> { baseBranch, gitlab }. gitlab is null when the key is absent (no MR source).
- * A `gitlab` key without host, projects.web and projects.api is an error, so a typo does not hide every MR.
+ * Settings file object -> { baseBranch, gitlab, github }. gitlab and github are null when the key is absent.
+ * A malformed `gitlab` or `github` key is an error, so a typo does not hide every MR. Both keys set is an error.
  */
 export function boardSettings(file) {
   const baseBranch = typeof file.baseBranch === 'string' && file.baseBranch ? file.baseBranch : DEFAULT_BASE_BRANCH;
-  if (file.gitlab === undefined || file.gitlab === null) return { baseBranch, gitlab: null };
-  const g = file.gitlab;
-  const has = (v) => (typeof v === 'string' && v !== '') || Number.isInteger(v);
-  if (!has(g.host) || !g.projects || !has(g.projects.web) || !has(g.projects.api)) {
-    throw new Error('settings gitlab: needs "host" and "projects": { "web", "api" }');
+  const absent = (v) => v === undefined || v === null;
+  if (!absent(file.gitlab) && !absent(file.github)) throw new Error('settings: set "gitlab" or "github", not both');
+  let gitlab = null;
+  if (!absent(file.gitlab)) {
+    const g = file.gitlab;
+    const has = (v) => (typeof v === 'string' && v !== '') || Number.isInteger(v);
+    if (!has(g.host) || !g.projects || !has(g.projects.web) || !has(g.projects.api)) {
+      throw new Error('settings gitlab: needs "host" and "projects": { "web", "api" }');
+    }
+    gitlab = { host: g.host, projects: { web: String(g.projects.web), api: String(g.projects.api) } };
   }
-  return { baseBranch, gitlab: { host: g.host, projects: { web: String(g.projects.web), api: String(g.projects.api) } } };
+  let github = null;
+  if (!absent(file.github)) {
+    const r = file.github.repos;
+    if (!r || !OWNER_REPO.test(r.web) || !OWNER_REPO.test(r.api)) {
+      throw new Error('settings github: needs "repos": { "web": "<owner>/<repo>", "api": "<owner>/<repo>" }');
+    }
+    github = { repos: { web: r.web, api: r.api } };
+  }
+  return { baseBranch, gitlab, github };
 }
 
 /** GitLab API path tail: MRs to the base branch, latest updated first, first page only. */
 export function mrQuery(baseBranch) {
   return `merge_requests?state=all&target_branch=${encodeURIComponent(baseBranch)}&order_by=updated_at&per_page=100`;
+}
+
+/** GitHub API path tail: PRs to the base branch, latest updated first, first page only. */
+export function prQuery(baseBranch) {
+  return `pulls?state=all&base=${encodeURIComponent(baseBranch)}&sort=updated&direction=desc&per_page=100`;
+}
+
+/** GitHub request headers. Authorization only when a token is given. */
+export function githubHeaders(token) {
+  return {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'session-kit-track-board',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
+
+/** Milliseconds between MR reads: longer for GitHub without a token, so the hourly limit is not used up. */
+export function mrIntervalMs(settings, token) {
+  return settings.github && !token ? GITHUB_ANON_INTERVAL_MS : MR_INTERVAL_MS;
+}
+
+/**
+ * GitHub PR list -> the MR shape that pickMr, mrCell and judgeStatus read; null when it is not a list.
+ * state: merged_at set -> merged, open -> opened, else closed. sha: the PR head commit.
+ * A PR from a fork gets no source_branch, so a fork branch with the same name never matches a local branch.
+ */
+export function fromGithubPulls(list) {
+  if (!Array.isArray(list)) return null;
+  return list.map((p) => {
+    const sameRepo = Boolean(p.head && p.head.repo && p.base && p.base.repo && p.head.repo.full_name === p.base.repo.full_name);
+    return {
+      iid: p.number,
+      mark: '#',
+      state: p.merged_at ? 'merged' : p.state === 'open' ? 'opened' : 'closed',
+      sha: p.head ? p.head.sha : null,
+      source_branch: sameRepo ? p.head.ref : null,
+      target_branch: p.base ? p.base.ref : null,
+      updated_at: p.updated_at,
+    };
+  });
 }
 
 // ---- herdr tab label ----
@@ -2014,8 +2108,8 @@ export function isPushed(origin) {
 }
 
 /**
- * GitLab MR list -> the latest MR (updated_at, then iid) from `branch` to `base`.
- * null when there is none or no branch; undefined when the list is unknown (null: GitLab failed or not set).
+ * MR list (GitLab, or GitHub through fromGithubPulls) -> the latest MR (updated_at, then iid) from `branch` to `base`.
+ * null when there is none or no branch; undefined when the list is unknown (null: the MR source failed or is not set).
  */
 export function pickMr(mrs, branch, base = DEFAULT_BASE_BRANCH) {
   if (!branch) return null;
@@ -2025,11 +2119,11 @@ export function pickMr(mrs, branch, base = DEFAULT_BASE_BRANCH) {
   return mine[0] || null;
 }
 
-/** MR cell: '?' unknown, '-' none, else `!<iid> <state>`. */
+/** MR cell: '?' unknown, '-' none, else `!<iid> <state>` (GitLab) or `#<number> <state>` (GitHub). */
 export function mrCell(mr) {
   if (mr === undefined) return '?';
   if (mr === null) return '-';
-  return `!${mr.iid} ${mr.state}`;
+  return `${mr.mark || '!'}${mr.iid} ${mr.state}`;
 }
 
 /**
@@ -2098,15 +2192,15 @@ export function formatClock(d) {
 
 /**
  * Head line above the table (ASCII only), so a redraw shows even when no cell changed.
- * refreshed: Date of this frame. watchSec: null for one run. gitlabAt: Date of the last GitLab read, null before any or when not set.
- * gitlabFailed: repos ('web' / 'api') whose last read failed.
+ * refreshed: Date of this frame. watchSec: null for one run. source: 'gitlab' or 'github' (gitlab when none is set).
+ * mrAt: Date of the last MR read, null before any or when not set. mrFailed: repos ('web' / 'api') whose last read failed.
  * Example: `track-board | refreshed 17:42:15 | every 15s | gitlab 17:41:30 FAILED(api)`.
  */
-export function headLine({ refreshed, watchSec, gitlabAt, gitlabFailed }) {
+export function headLine({ refreshed, watchSec, source, mrAt, mrFailed }) {
   const every = watchSec === null ? 'once' : `every ${watchSec}s`;
-  let gitlab = '-';
-  if (gitlabAt) gitlab = formatClock(gitlabAt) + (gitlabFailed.length ? ` FAILED(${gitlabFailed.join(',')})` : '');
-  return `track-board | refreshed ${formatClock(refreshed)} | ${every} | gitlab ${gitlab}`;
+  let read = '-';
+  if (mrAt) read = formatClock(mrAt) + (mrFailed.length ? ` FAILED(${mrFailed.join(',')})` : '');
+  return `track-board | refreshed ${formatClock(refreshed)} | ${every} | ${source} ${read}`;
 }
 
 /**
@@ -2203,6 +2297,27 @@ async function readMrs(host, project, query) {
   }
 }
 
+// The token goes only into the request header. Errors are not printed, so it cannot reach the screen.
+async function readPulls(repo, query, token) {
+  try {
+    const res = await fetch(`${GITHUB_API}/repos/${repo}/${query}`, {
+      headers: githubHeaders(token), signal: AbortSignal.timeout(RUN_TIMEOUT_MS),
+    });
+    return res.ok ? fromGithubPulls(await res.json()) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** MR lists { web, api } from the one MR source in settings; a list is null when its read failed. */
+async function readMrLists(settings, token) {
+  const read = settings.github
+    ? (r) => readPulls(settings.github.repos[r], prQuery(settings.baseBranch), token)
+    : (r) => readMrs(settings.gitlab.host, settings.gitlab.projects[r], mrQuery(settings.baseBranch));
+  const [web, api] = await Promise.all([read('web'), read('api')]);
+  return { web, api };
+}
+
 /** { sha, ahead } of refs/remotes/origin/<branch> against refs/heads/<branch>; sha null when that ref is absent. */
 async function readOrigin(side) {
   if (!side.branch || isMissing(side)) return { sha: null, ahead: null };
@@ -2237,13 +2352,11 @@ async function readStart(side, root) {
 }
 
 async function frame(state, now, settings) {
-  if (settings.gitlab && now - state.gitlabAt >= GITLAB_INTERVAL_MS) {
-    state.gitlabAt = now;
-    const { host, projects } = settings.gitlab;
-    const query = mrQuery(settings.baseBranch);
-    const [web, api] = await Promise.all([readMrs(host, projects.web, query), readMrs(host, projects.api, query)]);
-    state.mrs = { web, api };
-    state.gitlabFailed = ['web', 'api'].filter((r) => state.mrs[r] === null);
+  const token = process.env.GITHUB_TOKEN;
+  if ((settings.gitlab || settings.github) && now - state.mrAt >= mrIntervalMs(settings, token)) {
+    state.mrAt = now;
+    state.mrs = await readMrLists(settings, token);
+    state.mrFailed = ['web', 'api'].filter((r) => state.mrs[r] === null);
   }
   const [{ rows }, tabs] = await Promise.all([collectRows(), readTabs()]);
   const sides = new Map();
@@ -2263,8 +2376,9 @@ async function screen(state, watchSec, now, settings) {
   } catch (err) {
     body = `ERROR: ${err.message}`;
   }
-  const gitlabAt = Number.isFinite(state.gitlabAt) ? new Date(state.gitlabAt) : null;
-  return `${headLine({ refreshed: new Date(now), watchSec, gitlabAt, gitlabFailed: state.gitlabFailed })}\n${body}`;
+  const mrAt = Number.isFinite(state.mrAt) ? new Date(state.mrAt) : null;
+  const source = settings.github ? 'github' : 'gitlab';
+  return `${headLine({ refreshed: new Date(now), watchSec, source, mrAt, mrFailed: state.mrFailed })}\n${body}`;
 }
 
 /** `herdr <args>` -> `result` of its JSON, or null when it prints nothing. */
@@ -2338,7 +2452,7 @@ async function main() {
     return;
   }
   const settings = boardSettings(readSettingsFile());
-  const state = { gitlabAt: -Infinity, gitlabFailed: [], mrs: { web: null, api: null } };
+  const state = { mrAt: -Infinity, mrFailed: [], mrs: { web: null, api: null } };
   if (watchSec === null) {
     console.log(await screen(state, null, Date.now(), settings));
     return;
@@ -2372,18 +2486,19 @@ import {
   normPath, tabLabelsByPath, tabCell, formatTime, parseReflogOldest, startCell,
   isPushed, pickMr, mrCell, judgeStatus, displayWidth, boardLines, renderTable, parseArgs,
   formatClock, headLine, BOARD_TAB, descendants, planOpen, pickWorkspace, boardCommand, boardSettings, mrQuery,
+  prQuery, githubHeaders, mrIntervalMs, fromGithubPulls,
 } from './track-board.mjs';
 
 // ---- settings: optional baseBranch and gitlab keys of session-kit.config.json ----
 
 test('boardSettings: no keys -> base develop, no MR source', () => {
-  assert.deepEqual(boardSettings({}), { baseBranch: 'develop', gitlab: null });
-  assert.deepEqual(boardSettings({ workspace: '/ws', gitlab: null }), { baseBranch: 'develop', gitlab: null });
+  assert.deepEqual(boardSettings({}), { baseBranch: 'develop', gitlab: null, github: null });
+  assert.deepEqual(boardSettings({ workspace: '/ws', gitlab: null }), { baseBranch: 'develop', gitlab: null, github: null });
 });
 
 test('boardSettings: baseBranch and gitlab read; project ids become strings', () => {
   const s = boardSettings({ baseBranch: 'main', gitlab: { host: 'gitlab.example.com', projects: { web: 12, api: 'group%2Fshop-api' } } });
-  assert.deepEqual(s, { baseBranch: 'main', gitlab: { host: 'gitlab.example.com', projects: { web: '12', api: 'group%2Fshop-api' } } });
+  assert.deepEqual(s, { baseBranch: 'main', gitlab: { host: 'gitlab.example.com', projects: { web: '12', api: 'group%2Fshop-api' } }, github: null });
 });
 
 test('boardSettings: a gitlab key without host or both projects throws', () => {
@@ -2396,6 +2511,90 @@ test('boardSettings: a gitlab key without host or both projects throws', () => {
 test('mrQuery: target branch is the base branch, URL-encoded', () => {
   assert.equal(mrQuery('develop'), 'merge_requests?state=all&target_branch=develop&order_by=updated_at&per_page=100');
   assert.equal(mrQuery('release/1'), 'merge_requests?state=all&target_branch=release%2F1&order_by=updated_at&per_page=100');
+});
+
+test('boardSettings: github repos read as owner/repo', () => {
+  const s = boardSettings({ github: { repos: { web: 'acme/shop-web', api: 'acme/shop.api' } } });
+  assert.deepEqual(s, { baseBranch: 'develop', gitlab: null, github: { repos: { web: 'acme/shop-web', api: 'acme/shop.api' } } });
+});
+
+test('boardSettings: a github key without two owner/repo values throws', () => {
+  assert.throws(() => boardSettings({ github: {} }), /settings github/);
+  assert.throws(() => boardSettings({ github: { repos: { web: 'acme/shop-web' } } }), /settings github/);
+  assert.throws(() => boardSettings({ github: { repos: { web: 'shop-web', api: 'acme/shop-api' } } }), /settings github/);
+  assert.throws(() => boardSettings({ github: { repos: { web: 'acme/shop-web', api: 'acme/x/../y' } } }), /settings github/);
+  assert.throws(() => boardSettings({ github: 'acme/shop-web' }), /settings github/);
+});
+
+test('boardSettings: gitlab and github together throws', () => {
+  const both = { gitlab: { host: 'h', projects: { web: 1, api: 2 } }, github: { repos: { web: 'a/b', api: 'a/c' } } };
+  assert.throws(() => boardSettings(both), /not both/);
+});
+
+test('prQuery: PRs to the base branch, all states, latest updated first, URL-encoded', () => {
+  assert.equal(prQuery('develop'), 'pulls?state=all&base=develop&sort=updated&direction=desc&per_page=100');
+  assert.equal(prQuery('release/1'), 'pulls?state=all&base=release%2F1&sort=updated&direction=desc&per_page=100');
+});
+
+test('githubHeaders: no token -> no Authorization; token -> Bearer; User-Agent always set', () => {
+  const anon = githubHeaders(undefined);
+  assert.equal('Authorization' in anon, false);
+  assert.equal(anon['User-Agent'], 'session-kit-track-board');
+  assert.equal(anon.Accept, 'application/vnd.github+json');
+  assert.equal(githubHeaders('').Authorization, undefined);
+  assert.equal(githubHeaders('t0k3n').Authorization, 'Bearer t0k3n');
+});
+
+test('mrIntervalMs: GitHub without a token reads every 5 min; with a token or GitLab every 60 s', () => {
+  const gh = { github: { repos: { web: 'a/b', api: 'a/c' } }, gitlab: null };
+  const gl = { github: null, gitlab: { host: 'h', projects: { web: '1', api: '2' } } };
+  assert.equal(mrIntervalMs(gh, undefined), 300000);
+  assert.equal(mrIntervalMs(gh, 't0k3n'), 60000);
+  assert.equal(mrIntervalMs(gl, undefined), 60000);
+});
+
+// ---- GitHub PR list -> MR shape. Fields follow the REST "List pull requests" response; values are fake. ----
+
+const pr = (number, extra = {}) => ({
+  number, state: 'open', merged_at: null, updated_at: '2026-12-01T10:00:00Z',
+  head: { ref: 'feat/x', sha: 'a'.repeat(40), repo: { full_name: 'acme/shop-web' } },
+  base: { ref: 'develop', repo: { full_name: 'acme/shop-web' } },
+  ...extra,
+});
+
+test('fromGithubPulls: open -> opened, merged_at set -> merged, closed without merged_at -> closed', () => {
+  const out = fromGithubPulls([
+    pr(1),
+    pr(2, { state: 'closed', merged_at: '2026-12-02T00:00:00Z' }),
+    pr(3, { state: 'closed' }),
+  ]);
+  assert.deepEqual(out.map((m) => m.state), ['opened', 'merged', 'closed']);
+  assert.deepEqual(out[0], {
+    iid: 1, mark: '#', state: 'opened', sha: 'a'.repeat(40), source_branch: 'feat/x', target_branch: 'develop', updated_at: '2026-12-01T10:00:00Z',
+  });
+});
+
+test('fromGithubPulls: a fork PR (other head repo, or head repo deleted) gets no source branch', () => {
+  const fork = pr(4, { head: { ref: 'feat/x', sha: 'c'.repeat(40), repo: { full_name: 'someone/shop-web' } } });
+  const gone = pr(5, { head: { ref: 'feat/x', sha: 'c'.repeat(40), repo: null } });
+  assert.deepEqual(fromGithubPulls([fork, gone]).map((m) => m.source_branch), [null, null]);
+  assert.equal(pickMr(fromGithubPulls([fork, gone]), 'feat/x'), null);
+});
+
+test('fromGithubPulls: not a list (error body) -> null, so the MR cell shows ?', () => {
+  assert.equal(fromGithubPulls({ message: 'API rate limit exceeded' }), null);
+  assert.equal(mrCell(pickMr(fromGithubPulls({ message: 'Not Found' }), 'feat/x')), '?');
+});
+
+test('GitHub PR through pickMr, mrCell and judgeStatus: #number, 끝 only when the head sha is the local tip', () => {
+  const head = 'a'.repeat(40);
+  const mrs = fromGithubPulls([pr(7, { state: 'closed', merged_at: '2026-12-02T00:00:00Z' })]);
+  const mr = pickMr(mrs, 'feat/x');
+  assert.equal(mrCell(mr), '#7 merged');
+  const s = { branch: 'feat/x', head };
+  assert.equal(judgeStatus(s, { sha: head, ahead: 0 }, mr), '끝');
+  assert.equal(judgeStatus({ ...s, head: 'b'.repeat(40) }, { sha: 'b'.repeat(40), ahead: 0 }, mr), '푸시됨');
+  assert.equal(judgeStatus(s, { sha: head, ahead: 0 }, pickMr(fromGithubPulls([pr(8)]), 'feat/x')), 'MR 열림');
 });
 
 // ---- fixtures: herdr 0.9.5 list JSON shape (one line, result.tabs / result.agents). Paths and ids are fake. ----
@@ -2619,25 +2818,32 @@ test('formatClock: local HH:MM:SS, two digits each', () => {
 
 test('headLine: watch run shows refresh time, interval and last GitLab read time', () => {
   const out = headLine({
-    refreshed: new Date(2026, 11, 3, 17, 42, 15), watchSec: 15, gitlabAt: new Date(2026, 11, 3, 17, 41, 30), gitlabFailed: [],
+    refreshed: new Date(2026, 11, 3, 17, 42, 15), watchSec: 15, source: 'gitlab', mrAt: new Date(2026, 11, 3, 17, 41, 30), mrFailed: [],
   });
   assert.equal(out, 'track-board | refreshed 17:42:15 | every 15s | gitlab 17:41:30');
 });
 
 test('headLine: failed GitLab read is marked with the failed repos', () => {
   const at = new Date(2026, 11, 3, 17, 41, 30);
-  const base = { refreshed: new Date(2026, 11, 3, 17, 42, 15), watchSec: 15, gitlabAt: at };
-  assert.equal(headLine({ ...base, gitlabFailed: ['api'] }), 'track-board | refreshed 17:42:15 | every 15s | gitlab 17:41:30 FAILED(api)');
-  assert.equal(headLine({ ...base, gitlabFailed: ['web', 'api'] }), 'track-board | refreshed 17:42:15 | every 15s | gitlab 17:41:30 FAILED(web,api)');
+  const base = { refreshed: new Date(2026, 11, 3, 17, 42, 15), watchSec: 15, source: 'gitlab', mrAt: at };
+  assert.equal(headLine({ ...base, mrFailed: ['api'] }), 'track-board | refreshed 17:42:15 | every 15s | gitlab 17:41:30 FAILED(api)');
+  assert.equal(headLine({ ...base, mrFailed: ['web', 'api'] }), 'track-board | refreshed 17:42:15 | every 15s | gitlab 17:41:30 FAILED(web,api)');
+});
+
+test('headLine: GitHub source is named github', () => {
+  const out = headLine({
+    refreshed: new Date(2026, 11, 3, 17, 42, 15), watchSec: 15, source: 'github', mrAt: new Date(2026, 11, 3, 17, 40, 0), mrFailed: ['web'],
+  });
+  assert.equal(out, 'track-board | refreshed 17:42:15 | every 15s | github 17:40:00 FAILED(web)');
 });
 
 test('headLine: one run says once; no GitLab read yet -> gitlab -', () => {
-  const out = headLine({ refreshed: new Date(2026, 11, 3, 8, 0, 5), watchSec: null, gitlabAt: null, gitlabFailed: [] });
+  const out = headLine({ refreshed: new Date(2026, 11, 3, 8, 0, 5), watchSec: null, source: 'gitlab', mrAt: null, mrFailed: [] });
   assert.equal(out, 'track-board | refreshed 08:00:05 | once | gitlab -');
 });
 
 test('headLine: ASCII only, so herdr panes show it without width problems', () => {
-  const out = headLine({ refreshed: new Date(), watchSec: 3, gitlabAt: new Date(), gitlabFailed: ['web'] });
+  const out = headLine({ refreshed: new Date(), watchSec: 3, source: 'github', mrAt: new Date(), mrFailed: ['web'] });
   assert.equal(/^[\x20-\x7e]*$/.test(out), true);
 });
 
@@ -3019,9 +3225,30 @@ description: 작업 세션 시작·종료 절차 — 짝 워크트리 하나에�
 9. 사용자에게 보고한다.
    - 보고 항목: MR 번호(`iid`) · 병합 커밋 · `is-ancestor` 종료코드 · 충족한 조건(A · B · 사용자 승인).
 
-- GitHub 를 쓰면, 같은 원칙을 따른다. 확인한 head sha 로만 병합한다.
-  - 예: `gh api -X PUT repos/<owner>/<repo>/pulls/<번호>/merge -f sha=<sha>`.
-  - 미확인: 이 키트는 GitHub 판 절차를 실행하지 않았다.
+- GitHub 를 쓰면, 같은 원칙을 따른다. 확인한 head sha 로만 병합한다. 위 「절차」의 4 ~ 7 단계를 아래로 바꾼다.
+  1. PR 을 만든다.
+     ```bash
+     gh api -X POST "repos/<owner>/<repo>/pulls" \
+       -f head=<브랜치> -f base=<기본 브랜치> -f title="<제목>"
+     ```
+  2. 응답의 `number` 를 적는다. PR 을 다시 읽어 `mergeable` 을 본다.
+     ```bash
+     gh api "repos/<owner>/<repo>/pulls/<번호>"
+     ```
+     - `mergeable` 이 `null` 이면, GitHub 가 아직 계산 중이다. 잠시 뒤 다시 읽는다.
+     - `mergeable` 이 `false` 이면, 멈추고 사용자에게 보고한다.
+  3. 「절차」 2 단계에서 적은 sha 로 병합한다.
+     ```bash
+     gh api -X PUT "repos/<owner>/<repo>/pulls/<번호>/merge" -f sha=<sha>
+     ```
+     - `-X` 를 꼭 준다. `-f` 가 있으면 `gh api` 의 기본 메서드가 POST 가 된다.
+     - `-f` 값은 요청 본문으로 간다. `sha` 는 PR head 가 이 값과 같을 때만 병합하게 한다.
+  4. 응답의 `"merged": true` 와 `sha` 를 확인한다. 이 `sha` 가 병합 커밋이다. 「절차」 8 단계의 `<merge_commit_sha>` 자리에 쓴다.
+     - 405 는 병합할 수 없다는 뜻이다. 409 는 PR head 가 `sha` 와 다르다는 뜻이다.
+     - 오류 응답이면, 멈추고 응답 원문을 사용자에게 보고한다.
+  - 병합 전 PR 의 `merge_commit_sha` 는 시험 병합 커밋이다. 병합 커밋으로 쓰지 않는다.
+  - 근거: GitHub 문서 「REST API endpoints for pull requests」의 Create · Get · Merge a pull request. `gh api` 매뉴얼의 `-f` · `--method` 설명.
+  - 미확인: 이 키트는 GitHub 판 병합 절차를 실행하지 않았다.
 
 완료 기준: 병합했으면, 보고에 위 네 항목이 있다. 멈췄으면, 보고에 멈춘 단계와 응답 원문이 있다.
 

@@ -34,7 +34,7 @@ description: 통합 세션(관제 창) 절차 — FE 원본 창에서 필요할 
 
 - 설정 파일은 이 스킬 폴더의 `session-kit.config.json` 이다.
 - 환경 변수 `SESSION_KIT_WORKSPACE` · `SESSION_KIT_FE_REPO` · `SESSION_KIT_BE_REPO` 가 있으면, 그 값이 설정 파일보다 앞선다.
-- 설정 `gitlab` 은 선택이다. 작업 현황 칸의 MR 칸만 쓴다. 꼴은 `track-board.mjs` 머리 주석에 있다.
+- 설정 `gitlab` · `github` 는 선택이다. 둘 중 하나만 쓴다. 작업 현황 칸의 MR 칸만 쓴다. 꼴은 `track-board.mjs` 머리 주석에 있다.
 - 원본 폴더는 `<WORKSPACE>/<app>-web` 과 `<WORKSPACE>/<app>-api` 다. 워크트리가 아닌 첫 체크아웃이다.
 
 ## 시작 절차
@@ -524,8 +524,8 @@ Windows 전용이다. `git worktree remove` 뒤 빈 폴더가 `Device or resourc
 
 `track-board.mjs` 는 트랙 진행을 표 하나로 보인다. 사용자가 herdr 칸 하나에 띄워 두고 본다.
 
-- 값은 git · herdr · GitLab(선택)에서 읽는다. 세션의 자기 보고는 읽지 않는다.
-- 읽기 전용이다. git 쓰기와 GitLab 쓰기를 하지 않는다.
+- 값은 git · herdr · MR 원천(선택: GitLab 또는 GitHub)에서 읽는다. 세션의 자기 보고는 읽지 않는다.
+- 읽기 전용이다. git 쓰기와 GitLab · GitHub 쓰기를 하지 않는다.
 - 근거: 2026-12-03 작업 현황 칸 결정. 원래 환경에서 한 결정이다.
 
 ### 말이나 커맨드로 띄운다
@@ -565,7 +565,8 @@ herdr 안의 창에서 「현황 칸 띄워 줘」라고 말한다. 또는 `/tra
 - 1회만 보려면, 인자 없이 실행한다. 표를 한 번 쓰고 끝난다.
 - 레포 자리는 `pair-status.mjs` 와 같은 설정에서 읽는다(`collectRows` · `findRepos`).
 - 인자가 틀리면, `ERROR: usage:` 줄을 쓰고 종료코드 1 로 끝난다.
-- 설정 `gitlab` 이 틀리면, `ERROR: settings gitlab:` 줄을 쓰고 종료코드 1 로 끝난다(`boardSettings`).
+- 설정 `gitlab` · `github` 가 틀리면, `ERROR: settings` 줄을 쓰고 종료코드 1 로 끝난다(`boardSettings`).
+  - 예: `github` 의 `repos.web` 이 `<owner>/<repo>` 꼴이 아니다. `gitlab` 과 `github` 를 함께 적었다.
 - 표를 만들다 실패하면, 머리 줄 아래에 `ERROR:` 줄을 쓴다(`screen`). watch 는 다음 주기에 다시 읽는다.
 
 ### 칸
@@ -580,7 +581,7 @@ herdr 안의 창에서 「현황 칸 띄워 줘」라고 말한다. 또는 `/tra
 | 브랜치 | 브랜치 이름 | `(detached <커밋 7자>)` |
 | 시작 | 워크트리 생성 시각(`MM-DD HH:mm`, 로컬 시각) | `-`: 원본 폴더다. 또는 시각을 읽지 못했다 |
 | 커밋/푸시 | 로컬 upstream ref 와 비교한 `+ahead/-behind` | `no-up` · `gone` · `-` 는 「출력 읽는 법」과 같다. `MISSING`: 폴더가 없다 |
-| MR | `<기본 브랜치>` 대상 최신 MR. `!<iid> <state>` 꼴 | `-`: MR 이 없다. `?`: GitLab 을 읽지 못했다. 또는 설정 `gitlab` 이 없다 |
+| MR | `<기본 브랜치>` 대상 최신 MR. GitLab 은 `!<iid> <state>`, GitHub 는 `#<번호> <state>` 꼴 | `-`: MR 이 없다. `?`: MR 원천을 읽지 못했다. 또는 설정 `gitlab` · `github` 가 없다 |
 | 상태 | 아래 「상태」의 4단어 중 하나 | `-`: 폴더가 없다 |
 
 - 탭 이름은 세션 cwd 가 워크트리 경로와 같을 때만 맞는다(`tabLabelsByPath` · `tabCell`).
@@ -592,6 +593,15 @@ herdr 안의 창에서 「현황 칸 띄워 줘」라고 말한다. 또는 `/tra
 - 첫 push 전에는 upstream 이 `origin/<기본 브랜치>` 일 수 있다. 그때 커밋/푸시 칸은 기본 브랜치와 비교한 값이다.
   - 푸시 여부는 「상태」 칸으로 본다.
 - MR 은 이 브랜치에서 `<기본 브랜치>` 로 가는 MR 중 가장 최근에 갱신된 것이다(`pickMr`).
+- GitHub PR 은 MR 과 같은 꼴로 바꿔 읽는다(`fromGithubPulls`). 이 문서에서 MR 은 GitHub PR 도 뜻한다.
+
+  | GitHub PR 필드 | 바꾼 값 |
+  | - | - |
+  | `merged_at` 이 있다 | `merged` |
+  | `merged_at` 이 없고 `state` 가 `open` 이다 | `opened` |
+  | 위 둘이 아니다 | `closed` |
+  | `head.sha` | MR `sha` |
+  | `head.ref`. `head.repo` 와 `base.repo` 의 `full_name` 이 같을 때만 | MR 의 출발 브랜치 |
 
 ### 상태
 
@@ -616,8 +626,8 @@ herdr 안의 창에서 「현황 칸 띄워 줘」라고 말한다. 또는 `/tra
 | - | - |
 | `refreshed` | 이 화면을 그린 시각 |
 | `every` | watch 주기(초). 1회 실행은 `once` 다 |
-| `gitlab` | GitLab 을 마지막으로 읽은 시각. 설정 `gitlab` 이 없으면 `-` 다 |
-| `FAILED(<레포>)` | 마지막 GitLab 읽기가 실패한 레포. `gitlab` 시각 뒤에 붙는다 |
+| `gitlab` · `github` | MR 원천 이름과 그 원천을 마지막으로 읽은 시각. 설정 `gitlab` · `github` 가 없으면 `gitlab -` 다 |
+| `FAILED(<레포>)` | 마지막 MR 읽기가 실패한 레포. 원천 시각 뒤에 붙는다 |
 
 - 칸 값이 그대로여도 `refreshed` 시각은 화면마다 바뀐다. 그래서 다시 그려졌는지 눈으로 가린다.
 
@@ -628,21 +638,34 @@ herdr 안의 창에서 「현황 칸 띄워 줘」라고 말한다. 또는 `/tra
 | 브랜치 · 커밋/푸시 · 상태의 푸시 판정 | 로컬 git. `git fetch` 를 하지 않는다 | 화면마다 |
 | 시작 | 로컬 git 폴더 생성 시각 · reflog | 처음 1회 |
 | 탭 이름 | `herdr tab list` · `herdr agent list` | 화면마다 |
-| MR · 상태의 `끝` · `MR 열림` | GitLab API GET(`glab api`, 설정의 `host` 를 `GITLAB_HOST` 로 준다). 설정 `gitlab` 이 있을 때만 | 프로젝트(web · api)당 1회, `GITLAB_INTERVAL_MS` 마다 |
+| MR · 상태의 `끝` · `MR 열림` (GitLab) | GitLab API GET(`glab api`, 설정의 `host` 를 `GITLAB_HOST` 로 준다). 설정 `gitlab` 이 있을 때만 | 프로젝트(web · api)당 1회, `MR_INTERVAL_MS` 마다 |
+| MR · 상태의 `끝` · `MR 열림` (GitHub) | GitHub REST API GET `/repos/<owner>/<repo>/pulls`(Node 내장 `fetch`). 설정 `github` 가 있을 때만 | 레포(web · api)당 1회. 토큰이 있으면 `MR_INTERVAL_MS`, 없으면 `GITHUB_ANON_INTERVAL_MS` 마다(`mrIntervalMs`) |
 
 - 스크립트는 fetch 하지 않는다. 다른 곳의 push 는 사용자가 fetch 해야 표에 들어간다.
   - 이 PC 의 워크트리에서 한 push 는 로컬 `origin/<브랜치>` ref 를 바꾼다. 그래서 다음 화면에 들어간다.
-- GitLab 호출은 `<기본 브랜치>` 대상 MR 목록의 첫 페이지만 읽는다(`mrQuery`). 브랜치는 로컬에서 맞춘다.
-- GitLab 읽기가 실패하면, 다음 `GITLAB_INTERVAL_MS` 주기까지 다시 부르지 않는다(`frame`).
-- herdr · glab 호출은 `RUN_TIMEOUT_MS` 가 지나면 실패로 센다(`run`).
+- MR 원천 호출은 `<기본 브랜치>` 대상 목록의 첫 페이지만 읽는다(GitLab `mrQuery` · GitHub `prQuery`). 브랜치는 로컬에서 맞춘다.
+- MR 읽기가 실패하면, 다음 주기까지 다시 부르지 않는다(`frame`).
+- herdr · glab · GitHub 호출은 `RUN_TIMEOUT_MS` 가 지나면 실패로 센다(`run` · `readPulls`).
+
+#### GitHub 인증
+
+- 환경 변수 `GITHUB_TOKEN` 이 있으면, 그 값을 `Authorization: Bearer` 헤더로 보낸다(`githubHeaders`).
+- `GITHUB_TOKEN` 이 없으면, 인증 없이 부른다. 공개 레포만 읽힌다.
+- 비공개 레포는 읽기 권한이 있는 토큰이 필요하다. 토큰이 없으면 머리 줄에 `FAILED` 가 붙는다.
+- 토큰 값은 화면과 로그에 쓰지 않는다. GitHub 호출의 오류 본문도 쓰지 않는다(`readPulls`).
+- 인증 없는 호출은 IP 마다 시간당 60회로 제한된다. 그래서 읽기 주기를 늘린다.
+  - 근거: GitHub 문서 「Rate limits for the REST API」(docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api).
+  - 같은 IP 의 다른 인증 없는 호출과 한도를 나눈다. 한도를 넘기면 `FAILED` 가 붙는다.
 
 ### 알려진 한계
 
-- GitLab 을 읽지 못하거나 설정 `gitlab` 이 없으면, MR 칸은 `?` 다. 상태는 git 만으로 정한다.
+- MR 원천을 읽지 못하거나 설정 `gitlab` · `github` 가 없으면, MR 칸은 `?` 다. 상태는 git 만으로 정한다.
   - 그래서 끝난 브랜치가 `푸시됨` 으로 보일 수 있다.
-- MR 원천은 GitLab 하나다. GitHub PR 은 읽지 않는다.
+- MR 원천은 설정 하나에 하나다. web · api 가 서로 다른 원천(GitLab 과 GitHub)이면 쓰지 못한다.
 - MR 목록 첫 페이지 밖의 MR 은 찾지 못한다. 그 행의 MR 칸은 `-` 다.
-  - 첫 페이지는 최근에 갱신된 MR 이다. 크기는 `mrQuery` 의 `per_page` 다.
+  - 첫 페이지는 최근에 갱신된 MR 이다. 크기는 `mrQuery` · `prQuery` 의 `per_page` 다.
+- 포크에서 온 GitHub PR 은 맞추지 않는다. 그 행의 MR 칸은 `-` 다.
+- GitHub 는 `github.com` 만 부른다(`GITHUB_API`). GitHub Enterprise Server 는 읽지 않는다.
 - 탭 이름 칸은 herdr 탭 `label` 이다. 탭 이름을 바꾸지 않으면, herdr 기본 숫자(`1` · `2`)가 나온다.
   - 세션 제목(`terminal_title`)이나 agent 이름으로 대신하지 않는다.
 - git 호출에는 timeout 이 없다(`pair-status.mjs` 의 `git`). git 이 멈추면, watch 도 멈춘다.
@@ -659,7 +682,7 @@ herdr 안의 창에서 「현황 칸 띄워 줘」라고 말한다. 또는 `/tra
 | - | - |
 | `pair-status.mjs` | 스크립트. 순수 함수(설정 · 파싱 · 짝 짓기 · 플래그 · 진행 파일 표)와 얇은 git · 파일 읽기 층 |
 | `pair-status.test.mjs` | 순수 함수 테스트와 임시 레포 1건 실행 테스트. `node --test <경로>` 로 돌린다 |
-| `track-board.mjs` | 작업 현황 칸 스크립트. 순수 함수(설정 · 탭 이름 · 시작 · 상태 · 표 · `--open` 판정)와 얇은 git · herdr · glab · 프로세스 표 층. `pair-status.mjs` 의 `collectRows` · `findRepos` · `readSettingsFile` 을 쓴다 |
+| `track-board.mjs` | 작업 현황 칸 스크립트. 순수 함수(설정 · 탭 이름 · 시작 · MR 원천 · 상태 · 표 · `--open` 판정)와 얇은 git · herdr · glab · GitHub `fetch` · 프로세스 표 층. `pair-status.mjs` 의 `collectRows` · `findRepos` · `readSettingsFile` 을 쓴다 |
 | `track-board.test.mjs` | `track-board.mjs` 순수 함수 테스트. `node --test <경로>` 로 돌린다 |
 | `find-cwd.ps1` | Windows 전용. cwd 에 주어진 문자열이 든 프로세스를 나열한다. 읽기 전용. ASCII 전용 |
 | `session-kit.config.example.json` | 설정 예시. 복사해 `session-kit.config.json` 으로 쓴다 |
