@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync, unlinkSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +9,6 @@ import {
   parseWorktreePorcelain, suffixOf, pairWorktrees, parseStatusV2,
   sideFlags, sameBranch, rowFlags, formatSide,
   parseProgressTable, formatProgress, isSingleRepoTrack, isPendingDecision,
-  loadSettings, repoPaths, DEFAULTS,
 } from './pair-status.mjs';
 
 const WEB_PORCELAIN = [
@@ -66,25 +65,8 @@ const clean = (over = {}) => ({
   ...over,
 });
 
-// ---- settings: env > JSON file > defaults ----
-
-test('loadSettings: env beats file, file beats defaults, missing file is fine, broken file throws', () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'session-kit-test-'));
-  const file = path.join(dir, 'session-kit.config.json');
-  writeFileSync(file, JSON.stringify({ workspace: '/ws', feRepo: 'shop-web', beRepo: 'shop-api' }));
-  assert.deepEqual(loadSettings({ SESSION_KIT_CONFIG: file }), { workspace: '/ws', feRepo: 'shop-web', beRepo: 'shop-api' });
-  assert.deepEqual(loadSettings({ SESSION_KIT_CONFIG: file, SESSION_KIT_BE_REPO: 'shop-server' }),
-    { workspace: '/ws', feRepo: 'shop-web', beRepo: 'shop-server' });
-  assert.deepEqual(loadSettings({ SESSION_KIT_CONFIG: path.join(dir, 'none.json') }), DEFAULTS);
-  writeFileSync(file, '{ broken');
-  assert.throws(() => loadSettings({ SESSION_KIT_CONFIG: file }), /settings file/);
-});
-
-test('repoPaths: workspace joined with each repo name', () => {
-  const p = repoPaths({ workspace: '/ws', feRepo: 'shop-web', beRepo: 'shop-api' });
-  assert.equal(p.web, path.join('/ws', 'shop-web'));
-  assert.equal(p.api, path.join('/ws', 'shop-api'));
-});
+/** 레포 두 개(web · api)인 작업공간의 행. */
+const pair = (suffix, web, api) => ({ suffix, sides: { web, api } });
 
 // ---- worktree list, pairing, status ----
 
@@ -105,9 +87,9 @@ test('suffixOf: root is empty, prefixed folder gives suffix, hyphen inside suffi
 });
 
 test('pairWorktrees: pairs by suffix, root first, one-sided rows kept', () => {
-  const rows = pairWorktrees(parseWorktreePorcelain(WEB_PORCELAIN), parseWorktreePorcelain(API_PORCELAIN));
+  const rows = pairWorktrees({ web: parseWorktreePorcelain(WEB_PORCELAIN), api: parseWorktreePorcelain(API_PORCELAIN) });
   assert.deepEqual(
-    rows.map((r) => [r.suffix, r.web && r.web.path, r.api && r.api.path]),
+    rows.map((r) => [r.suffix, r.sides.web && r.sides.web.path, r.sides.api && r.sides.api.path]),
     [
       ['', 'C:/w/myapp-web', 'C:/w/myapp-api'],
       ['alpha', 'C:/w/myapp-web-alpha', 'C:/w/myapp-api-alpha'],
@@ -161,53 +143,82 @@ test('sideFlags: each rule', () => {
 });
 
 test('rowFlags + sameBranch: normal pair is OK', () => {
-  const row = { suffix: 'alpha', web: clean({ branch: 'feat/alpha' }), api: clean({ branch: 'feat/alpha' }) };
+  const row = pair('alpha', clean({ branch: 'feat/alpha' }), clean({ branch: 'feat/alpha' }));
   assert.equal(sameBranch(row), 'Y');
   assert.deepEqual(rowFlags(row), ['OK']);
 });
 
 test('rowFlags: root pair (empty suffix) with web dirty only', () => {
-  const row = { suffix: '', web: clean({ branch: 'develop', untracked: 5 }), api: clean({ branch: 'develop' }) };
+  const row = pair('', clean({ branch: 'develop', untracked: 5 }), clean({ branch: 'develop' }));
   assert.equal(sameBranch(row), 'Y');
   assert.deepEqual(rowFlags(row), ['DIRTY:web']);
 });
 
 test('rowFlags: branch names differ -> MISMATCH', () => {
-  const row = { suffix: 'beta', web: clean({ branch: 'feat/beta-web' }), api: clean({ branch: 'feat/beta-api' }) };
+  const row = pair('beta', clean({ branch: 'feat/beta-web' }), clean({ branch: 'feat/beta-api' }));
   assert.equal(sameBranch(row), 'N');
   assert.deepEqual(rowFlags(row), ['MISMATCH']);
 });
 
 test('rowFlags: one side only -> UNPAIRED with that side', () => {
-  const webOnly = { suffix: 'solo', web: clean({ branch: 'feat/solo' }), api: null };
-  const apiOnly = { suffix: 'apionly', web: null, api: clean({ branch: 'feat/apionly', ahead: 3 }) };
+  const webOnly = pair('solo', clean({ branch: 'feat/solo' }), null);
+  const apiOnly = pair('apionly', null, clean({ branch: 'feat/apionly', ahead: 3 }));
   assert.equal(sameBranch(webOnly), '-');
   assert.deepEqual(rowFlags(webOnly), ['UNPAIRED:web']);
   assert.deepEqual(rowFlags(apiOnly), ['UNPAIRED:api', 'UNPUSHED:api']);
 });
 
 test('rowFlags: detached one side -> DETACHED, not MISMATCH', () => {
-  const row = {
-    suffix: 'det',
-    web: clean({ branch: null, detached: true, upstream: null, ahead: null, behind: null }),
-    api: clean({ branch: 'feat/det' }),
-  };
+  const row = pair(
+    'det',
+    clean({ branch: null, detached: true, upstream: null, ahead: null, behind: null }),
+    clean({ branch: 'feat/det' }),
+  );
   assert.equal(sameBranch(row), '-');
   assert.deepEqual(rowFlags(row), ['DETACHED:web']);
 });
 
 test('rowFlags: prunable side -> MISSING', () => {
-  const row = { suffix: 'gone', web: clean({ branch: 'feat/gone', prunable: true }), api: clean({ branch: 'feat/gone' }) };
+  const row = pair('gone', clean({ branch: 'feat/gone', prunable: true }), clean({ branch: 'feat/gone' }));
   assert.deepEqual(rowFlags(row), ['MISSING:web']);
 });
 
 test('rowFlags: same flag on both sides has no side tag; fixed order', () => {
-  const row = {
-    suffix: 'x',
-    web: clean({ branch: 'feat/a', modified: 1, upstream: null, ahead: null, behind: null }),
-    api: clean({ branch: 'feat/b', untracked: 1, behind: 2 }),
-  };
+  const row = pair(
+    'x',
+    clean({ branch: 'feat/a', modified: 1, upstream: null, ahead: null, behind: null }),
+    clean({ branch: 'feat/b', untracked: 1, behind: 2 }),
+  );
   assert.deepEqual(rowFlags(row), ['MISMATCH', 'DIRTY', 'UNPUSHED:web', 'BEHIND:api']);
+});
+
+// ---- 레포가 1개 · 3개인 행 ----
+
+test('rowFlags: 레포 1개 -> 짝 플래그(MISMATCH · UNPAIRED)와 쪽 꼬리가 없다', () => {
+  const only = (over) => ({ suffix: 'alpha', sides: { app: clean(over) } });
+  assert.equal(sameBranch(only()), '-');
+  assert.deepEqual(rowFlags(only()), ['OK']);
+  assert.deepEqual(rowFlags(only({ modified: 1, behind: 2 })), ['DIRTY', 'BEHIND']);
+});
+
+test('rowFlags: 레포 3개 -> 브랜치가 있는 쪽 가운데 하나라도 이름이 다르면 MISMATCH', () => {
+  const three = (web, api, app) => ({ suffix: 'x', sides: { web, api, app } });
+  const on = (branch) => clean({ branch });
+  assert.equal(sameBranch(three(on('feat/a'), on('feat/a'), on('feat/a'))), 'Y');
+  assert.equal(sameBranch(three(on('feat/a'), null, on('feat/a'))), 'Y');
+  assert.equal(sameBranch(three(null, null, on('feat/a'))), '-');
+  const odd = three(on('feat/a'), on('feat/a'), on('feat/b'));
+  assert.equal(sameBranch(odd), 'N');
+  assert.deepEqual(rowFlags(odd), ['MISMATCH']);
+});
+
+test('rowFlags: 레포 3개 -> UNPAIRED 는 한 쪽에만 있을 때, 일부 쪽의 플래그는 쪽 이름을 + 로 잇는다', () => {
+  const three = (web, api, app) => ({ suffix: 'x', sides: { web, api, app } });
+  const dirty = clean({ modified: 1 });
+  assert.deepEqual(rowFlags(three(null, null, clean())), ['UNPAIRED:app']);
+  assert.deepEqual(rowFlags(three(clean(), null, clean())), ['OK']);
+  assert.deepEqual(rowFlags(three(dirty, null, dirty)), ['DIRTY:web+app']);
+  assert.deepEqual(rowFlags(three(dirty, dirty, dirty)), ['DIRTY']);
 });
 
 test('formatSide: upstream states', () => {
@@ -305,9 +316,9 @@ test('sideFlags + rowFlags: BLOCKED when any parsed file has blocked > 0', () =>
   assert.deepEqual(sideFlags(clean({ progress: p(0) })), []);
   assert.deepEqual(sideFlags(clean({ progress: [{ file: 'y.progress.md', counts: null }] })), []); // unparsed is not BLOCKED
   assert.deepEqual(sideFlags(clean({ progress: [{ file: 'y.progress.md', counts: null }, ...p(2)] })), ['BLOCKED']);
-  const webOnly = { suffix: 'x', web: clean({ progress: p(1), modified: 1 }), api: clean() };
+  const webOnly = pair('x', clean({ progress: p(1), modified: 1 }), clean());
   assert.deepEqual(rowFlags(webOnly), ['DIRTY:web', 'BLOCKED:web']);
-  const both = { suffix: 'x', web: clean({ progress: p(1) }), api: clean({ progress: p(3) }) };
+  const both = pair('x', clean({ progress: p(1) }), clean({ progress: p(3) }));
   assert.deepEqual(rowFlags(both), ['BLOCKED']);
 });
 
@@ -324,15 +335,15 @@ test('isSingleRepoTrack: only a suffix that starts with plan-', () => {
 });
 
 test('rowFlags: plan- row on one side has no UNPAIRED, other flags stay', () => {
-  assert.deepEqual(rowFlags({ suffix: 'plan-mobile', web: clean({ branch: 'docs/plan-mobile' }), api: null }), ['OK']);
-  assert.deepEqual(rowFlags({ suffix: 'plan-mobile', web: null, api: clean({ branch: 'docs/plan-mobile', ahead: 1 }) }), ['UNPUSHED:api']);
-  assert.deepEqual(rowFlags({ suffix: 'plan-x', web: clean({ untracked: 2 }), api: null }), ['DIRTY:web']);
+  assert.deepEqual(rowFlags(pair('plan-mobile', clean({ branch: 'docs/plan-mobile' }), null)), ['OK']);
+  assert.deepEqual(rowFlags(pair('plan-mobile', null, clean({ branch: 'docs/plan-mobile', ahead: 1 }))), ['UNPUSHED:api']);
+  assert.deepEqual(rowFlags(pair('plan-x', clean({ untracked: 2 }), null)), ['DIRTY:web']);
 });
 
 test('rowFlags: root and other suffixes still get UNPAIRED', () => {
-  assert.deepEqual(rowFlags({ suffix: '', web: clean({ branch: 'develop' }), api: null }), ['UNPAIRED:web']);
-  assert.deepEqual(rowFlags({ suffix: 'plan', web: null, api: clean() }), ['UNPAIRED:api']);
-  assert.deepEqual(rowFlags({ suffix: 'planner', web: clean(), api: null }), ['UNPAIRED:web']);
+  assert.deepEqual(rowFlags(pair('', clean({ branch: 'develop' }), null)), ['UNPAIRED:web']);
+  assert.deepEqual(rowFlags(pair('plan', null, clean())), ['UNPAIRED:api']);
+  assert.deepEqual(rowFlags(pair('planner', clean(), null)), ['UNPAIRED:web']);
 });
 
 // ---- test session: test- suffix is single-repo too (detached worktree, uncommitted progress file) ----
@@ -348,29 +359,135 @@ test('isSingleRepoTrack: a suffix that starts with test- is single-repo', () => 
 
 test('rowFlags: test- row on one side has no UNPAIRED, DETACHED and DIRTY stay', () => {
   const detached = { branch: null, detached: true, upstream: null, ahead: 0, behind: 0 };
-  assert.deepEqual(rowFlags({ suffix: 'test-login', web: clean({ ...detached, untracked: 1 }), api: null }), ['DETACHED:web', 'DIRTY:web']);
-  assert.deepEqual(rowFlags({ suffix: 'test-login', web: null, api: clean({ ...detached }) }), ['DETACHED:api']);
+  assert.deepEqual(rowFlags(pair('test-login', clean({ ...detached, untracked: 1 }), null)), ['DETACHED:web', 'DIRTY:web']);
+  assert.deepEqual(rowFlags(pair('test-login', null, clean({ ...detached }))), ['DETACHED:api']);
 });
 
 test('rowFlags: suffixes other than plan- and test- still get UNPAIRED', () => {
-  assert.deepEqual(rowFlags({ suffix: 'testsession', web: null, api: clean({ branch: 'chore/x' }) }), ['UNPAIRED:api']);
-  assert.deepEqual(rowFlags({ suffix: 'x-test-a', web: clean(), api: null }), ['UNPAIRED:web']);
-  assert.deepEqual(rowFlags({ suffix: 'dev-x', web: clean(), api: null }), ['UNPAIRED:web']);
+  assert.deepEqual(rowFlags(pair('testsession', null, clean({ branch: 'chore/x' }))), ['UNPAIRED:api']);
+  assert.deepEqual(rowFlags(pair('x-test-a', clean(), null)), ['UNPAIRED:web']);
+  assert.deepEqual(rowFlags(pair('dev-x', clean(), null)), ['UNPAIRED:web']);
 });
 
-// readProgress is not exported, so this runs the script itself against a throwaway local repo pair
-// (temp dir, `git init` + worktree only; no remote, no network). Settings come from env, not a file.
+// ---- 스크립트 직접 실행: 임시 폴더의 버리는 레포(`git init` + worktree)만 쓴다. 원격도 네트워크도 없다 ----
+
+const SCRIPT = fileURLToPath(new URL('./pair-status.mjs', import.meta.url));
+const gitIn = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args],
+  { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+
+/** sides = { <쪽>: <레포 폴더 이름> }. root 아래에 레포를 만들고 작업공간 shop 의 설정 파일을 쓴다 -> 실행 env. */
+function makeWorkspace(root, sides) {
+  for (const name of Object.values(sides)) {
+    const repo = path.join(root, name);
+    mkdirSync(repo);
+    gitIn(repo, 'init', '-q', '-b', 'develop');
+    gitIn(repo, 'commit', '-q', '--allow-empty', '--no-verify', '-m', 'init');
+  }
+  const file = path.join(root, 'config.json');
+  const repos = Object.entries(sides).map(([side, name]) => ({ name, side }));
+  writeFileSync(file, JSON.stringify({ workspaces: { shop: { root, repos } } }));
+  return { ...process.env, SESSION_KIT_CONFIG: file };
+}
+
+const runCli = (env, cwd, args = [], script = SCRIPT) => spawnSync(process.execPath, [script, ...args], { cwd, env, encoding: 'utf8', windowsHide: true });
+
+/** 출력의 머리 1줄을 떼고 날짜를 지운다. 나머지는 그대로 비교한다. */
+const body = (out) => out.trimEnd().split(/\r?\n/).slice(1).map((l) => l.replace(/ \d{4}-\d{2}-\d{2}$/, ' DATE'));
+
+function inTempDir(fn) {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'pair-status-'));
+  try {
+    fn(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test('실행: 레포 0개 -> 「레포 없음」 한 줄, 종료코드 0', () => inTempDir((root) => {
+  const r = runCli(makeWorkspace(root, {}), root);
+  assert.equal(r.stdout, '레포 없음 (작업공간 shop)\n');
+  assert.equal(r.status, 0);
+}));
+
+test('실행: 레포 1개 -> 쪽이 하나인 행, 짝 플래그 없음', () => inTempDir((root) => {
+  const env = makeWorkspace(root, { app: 'shop-app' });
+  gitIn(path.join(root, 'shop-app'), 'worktree', 'add', '-q', '-b', 'feat/cart', path.join(root, 'shop-app-cart'));
+  const r = runCli(env, path.join(root, 'shop-app-cart'));
+  assert.deepEqual(body(r.stdout), [
+    'rows 2: ok 0, flagged 2 | worktrees app 2',
+    '(root) same=- UNPUSHED', // 원격이 없는 레포라 upstream 이 없다
+    '  app: develop 0/0 no-up DATE',
+    'cart same=- UNPUSHED',
+    '  app: feat/cart 0/0 no-up DATE',
+  ]);
+  assert.equal(r.status, 0);
+}));
+
+test('실행: 레포 3개 -> 끝 이름으로 묶고 없는 쪽은 -, 쪽 순서는 설정 순서', () => inTempDir((root) => {
+  const env = makeWorkspace(root, { web: 'shop-web', api: 'shop-api', app: 'shop-app' });
+  for (const name of ['shop-web', 'shop-app']) {
+    gitIn(path.join(root, name), 'worktree', 'add', '-q', '-b', 'feat/cart', path.join(root, `${name}-cart`));
+  }
+  gitIn(path.join(root, 'shop-api'), 'worktree', 'add', '-q', '-b', 'fix/tax', path.join(root, 'shop-api-tax'));
+  const r = runCli(env, root);
+  assert.deepEqual(body(r.stdout), [
+    'rows 3: ok 0, flagged 3 | worktrees web 2, api 2, app 2',
+    '(root) same=Y UNPUSHED',
+    '  web: develop 0/0 no-up DATE',
+    '  api: develop 0/0 no-up DATE',
+    '  app: develop 0/0 no-up DATE',
+    'cart same=Y UNPUSHED:web+app',
+    '  web: feat/cart 0/0 no-up DATE',
+    '  api: -',
+    '  app: feat/cart 0/0 no-up DATE',
+    'tax same=- UNPAIRED:api,UNPUSHED:api',
+    '  web: -',
+    '  api: fix/tax 0/0 no-up DATE',
+    '  app: -',
+  ]);
+  assert.equal(r.status, 0);
+}));
+
+test('실행: 작업공간 밖이면 이름 목록과 종료코드 1, --workspace 를 주면 돈다', () => inTempDir((root) => {
+  const inside = path.join(root, 'ws');
+  mkdirSync(inside);
+  const env = makeWorkspace(inside, {});
+  const outside = runCli(env, root);
+  assert.match(outside.stdout, /^ERROR: no workspace root holds .*Workspaces: shop\n$/);
+  assert.equal(outside.status, 1);
+  const named = runCli(env, root, ['--workspace', 'shop']);
+  assert.equal(named.stdout, '레포 없음 (작업공간 shop)\n');
+  assert.equal(named.status, 0);
+}));
+
+test('실행: 모르는 인자 -> 사용법 오류, 종료코드 1', () => inTempDir((root) => {
+  const r = runCli(makeWorkspace(root, {}), root, ['--worksapce', 'shop']);
+  assert.match(r.stdout, /^ERROR: usage: pair-status\.mjs /);
+  assert.equal(r.status, 1);
+}));
+
+test('실행: 정션 경로로 불러도 돈다', (t) => inTempDir((root) => {
+  const link = path.join(root, 'link');
+  try {
+    symlinkSync(path.dirname(SCRIPT), link, 'junction');
+  } catch (e) {
+    t.skip(`junction not available: ${e.code}`);
+    return;
+  }
+  try {
+    const r = runCli(makeWorkspace(root, {}), root, [], path.join(link, 'pair-status.mjs'));
+    assert.equal(r.stdout, '레포 없음 (작업공간 shop)\n');
+    assert.equal(r.status, 0);
+  } finally {
+    unlinkSync(link); // 링크만 지운다. 원본 폴더는 그대로다
+  }
+}));
+
+// readProgress is not exported, so this runs the script itself against a throwaway local repo pair.
 test('report: test session progress file <topic>.test.progress.md is listed as a progress line', () => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'pair-status-'));
-  const gitIn = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args],
-    { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   try {
-    for (const name of ['shop-web', 'shop-api']) {
-      const repo = path.join(root, name);
-      mkdirSync(repo);
-      gitIn(repo, 'init', '-q');
-      gitIn(repo, 'commit', '-q', '--allow-empty', '--no-verify', '-m', 'init');
-    }
+    const env = makeWorkspace(root, { web: 'shop-web', api: 'shop-api' });
     // Test session worktree: detached, progress file never committed.
     const testWt = path.join(root, 'shop-api-test-login');
     gitIn(path.join(root, 'shop-api'), 'worktree', 'add', '-q', '--detach', testWt);
@@ -379,15 +496,7 @@ test('report: test session progress file <topic>.test.progress.md is listed as a
     writeFileSync(path.join(plans, 'login.test.progress.md'), progressDoc([taskRow('T1', '완료'), taskRow('T2', '진행')]));
     writeFileSync(path.join(plans, 'login.md'), '# 계획 문서는 진행 파일이 아니다\n');
 
-    const script = fileURLToPath(new URL('./pair-status.mjs', import.meta.url));
-    const env = {
-      ...process.env,
-      SESSION_KIT_CONFIG: path.join(root, 'none.json'),
-      SESSION_KIT_WORKSPACE: root,
-      SESSION_KIT_FE_REPO: 'shop-web',
-      SESSION_KIT_BE_REPO: 'shop-api',
-    };
-    const out = execFileSync(process.execPath, [script], { cwd: testWt, env, encoding: 'utf8', windowsHide: true });
+    const out = execFileSync(process.execPath, [SCRIPT], { cwd: testWt, env, encoding: 'utf8', windowsHide: true });
     const lines = out.split(/\r?\n/);
     const progressLines = lines.filter((l) => /^\s+progress: /.test(l));
     // 기대값 출처: 의도(시험 세션 진행 파일도 `.progress.md` 로 끝나므로 진행 파일로 읽힌다) — T1 완료 + T2 진행 = done 1/2, doing 1.
@@ -449,8 +558,8 @@ test('sideFlags + rowFlags: DECIDE when any parsed file has decide > 0, after BL
   assert.deepEqual(sideFlags(clean({ progress: p(1, 1) })), ['BLOCKED', 'DECIDE']);
   assert.deepEqual(sideFlags(clean({ progress: p(2, 0) })), ['BLOCKED']);
   assert.deepEqual(sideFlags(clean({ progress: [{ file: 'y.progress.md', counts: null }] })), []);
-  const planWebOnly = { suffix: 'plan-x', web: clean({ progress: p(1, 1), modified: 1 }), api: null };
+  const planWebOnly = pair('plan-x', clean({ progress: p(1, 1), modified: 1 }), null);
   assert.deepEqual(rowFlags(planWebOnly), ['DIRTY:web', 'BLOCKED:web', 'DECIDE:web']);
-  const both = { suffix: 'x', web: clean({ progress: p(1, 1) }), api: clean({ progress: p(2, 2) }) };
+  const both = pair('x', clean({ progress: p(1, 1) }), clean({ progress: p(2, 2) }));
   assert.deepEqual(rowFlags(both), ['BLOCKED', 'DECIDE']);
 });

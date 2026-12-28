@@ -1,25 +1,27 @@
 #!/usr/bin/env node
-// Track board: one line per worktree side (web / api) with herdr tab label, start time, push state, MR and status.
+// 트랙 현황판: 워크트리마다 한 줄(레포가 여럿이면 쪽마다 한 줄)에 herdr 탭 이름 · 시작 · 푸시 · MR · 상태를 보인다.
 // Read-only: local git through pair-status (no fetch), `herdr tab list` / `herdr agent list`,
 // and one optional MR source: GitLab GET through `glab api`, or GitHub GET through the built-in fetch.
 // Exception: `--open` creates or focuses a herdr tab and starts the watch in it.
 // Pure functions are exported; git, herdr, glab, network and file-system calls live in the outer layer only.
 //
-// Settings: the same JSON file as pair-status.mjs (`readSettingsFile`). Optional keys read here:
+// 작업공간은 pair-status.mjs 와 같은 방법으로 고른다(settings.mjs). 여기서만 읽는 작업공간의 선택 키:
 //   "baseBranch": "develop"                                          the branch MRs go to
-//   "gitlab": { "host": "<gitlab host>", "projects": { "web": <id>, "api": <id> } }
-//   "github": { "repos": { "web": "<owner>/<repo>", "api": "<owner>/<repo>" } }
-// Set at most one of gitlab / github; neither -> MR cells stay ?.
+//   "gitlab": { "host": "<gitlab host>", "projects": { "<side>": <id>, ... } }
+//   "github": { "repos": { "<side>": "<owner>/<repo>", ... } }
+// 쪽마다 값이 하나씩 있어야 한다. Set at most one of gitlab / github; neither -> MR cells stay ?.
 // GitHub token: env GITHUB_TOKEN (optional). Without it the calls are unauthenticated (public repos only).
 import { execFile } from 'node:child_process';
 import { stat } from 'node:fs/promises';
-import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { collectRows, findRepos, git, isMissing, readSettingsFile, upstreamText } from './pair-status.mjs';
+import { collectRows, git, isMissing, upstreamText } from './pair-status.mjs';
+import { isDirectRun } from './paths.mjs';
+import { loadWorkspace, noRepoLine, repoPaths, takeWorkspaceArg } from './settings.mjs';
 
 const DEFAULT_BASE_BRANCH = 'develop';
 const MR_INTERVAL_MS = 60 * 1000;
 // GitHub allows 60 unauthenticated requests per hour per IP. Two repos every 5 minutes use 24 of them.
+// 레포가 더 많으면 그만큼 간격을 늘려 시간당 24회를 지킨다(mrIntervalMs).
 const GITHUB_ANON_INTERVAL_MS = 5 * 60 * 1000;
 const GITHUB_API = 'https://api.github.com';
 const DEFAULT_WATCH_SEC = 15;
@@ -34,31 +36,30 @@ export const HEADER = ['탭 이름', '트랙', '레포', '브랜치', '시작', 
 const OWNER_REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
 /**
- * Settings file object -> { baseBranch, gitlab, github }. gitlab and github are null when the key is absent.
+ * 작업공간 -> { baseBranch, gitlab, github }. gitlab and github are null when the key is absent.
  * A malformed `gitlab` or `github` key is an error, so a typo does not hide every MR. Both keys set is an error.
  */
-export function boardSettings(file) {
-  const baseBranch = typeof file.baseBranch === 'string' && file.baseBranch ? file.baseBranch : DEFAULT_BASE_BRANCH;
+export function boardSettings(workspace) {
+  const { baseBranch, gitlab: g, github: h } = workspace;
+  const sides = workspace.repos.map((r) => r.side);
   const absent = (v) => v === undefined || v === null;
-  if (!absent(file.gitlab) && !absent(file.github)) throw new Error('settings: set "gitlab" or "github", not both');
+  if (!absent(g) && !absent(h)) throw new Error('settings: set "gitlab" or "github", not both');
   let gitlab = null;
-  if (!absent(file.gitlab)) {
-    const g = file.gitlab;
+  if (!absent(g)) {
     const has = (v) => (typeof v === 'string' && v !== '') || Number.isInteger(v);
-    if (!has(g.host) || !g.projects || !has(g.projects.web) || !has(g.projects.api)) {
-      throw new Error('settings gitlab: needs "host" and "projects": { "web", "api" }');
+    if (!has(g.host) || !g.projects || !sides.every((s) => has(g.projects[s]))) {
+      throw new Error(`settings gitlab: needs "host" and "projects" with an id for each side: ${sides.join(', ')}`);
     }
-    gitlab = { host: g.host, projects: { web: String(g.projects.web), api: String(g.projects.api) } };
+    gitlab = { host: g.host, projects: Object.fromEntries(sides.map((s) => [s, String(g.projects[s])])) };
   }
   let github = null;
-  if (!absent(file.github)) {
-    const r = file.github.repos;
-    if (!r || !OWNER_REPO.test(r.web) || !OWNER_REPO.test(r.api)) {
-      throw new Error('settings github: needs "repos": { "web": "<owner>/<repo>", "api": "<owner>/<repo>" }');
+  if (!absent(h)) {
+    if (!h.repos || !sides.every((s) => OWNER_REPO.test(h.repos[s]))) {
+      throw new Error(`settings github: needs "repos" with "<owner>/<repo>" for each side: ${sides.join(', ')}`);
     }
-    github = { repos: { web: r.web, api: r.api } };
+    github = { repos: Object.fromEntries(sides.map((s) => [s, h.repos[s]])) };
   }
-  return { baseBranch, gitlab, github };
+  return { baseBranch: typeof baseBranch === 'string' && baseBranch ? baseBranch : DEFAULT_BASE_BRANCH, gitlab, github };
 }
 
 /** GitLab API path tail: MRs to the base branch, latest updated first, first page only. */
@@ -82,7 +83,8 @@ export function githubHeaders(token) {
 
 /** Milliseconds between MR reads: longer for GitHub without a token, so the hourly limit is not used up. */
 export function mrIntervalMs(settings, token) {
-  return settings.github && !token ? GITHUB_ANON_INTERVAL_MS : MR_INTERVAL_MS;
+  if (!settings.github || token) return MR_INTERVAL_MS;
+  return GITHUB_ANON_INTERVAL_MS * Math.max(1, Object.keys(settings.github.repos).length / 2);
 }
 
 /**
@@ -225,14 +227,13 @@ export function displayWidth(s) {
 }
 
 /**
- * pair-status rows + facts -> table lines (cells in HEADER order), web side before api side, absent sides skipped.
- * facts = { tabs: Map|null, mrs: { web, api } (MR list or null), sides: Map(path -> { origin, start }), baseBranch }.
+ * pair-status 행 + facts -> 표의 줄(칸은 HEADER 순서). 쪽은 설정 순서이고 없는 쪽은 건너뛴다.
+ * facts = { tabs: Map|null, mrs: { <쪽>: MR 목록 | null }, sides: Map(path -> { origin, start }), baseBranch }.
  */
 export function boardLines(rows, facts) {
   const lines = [];
   for (const row of rows) {
-    for (const repo of ['web', 'api']) {
-      const side = row[repo];
+    for (const [repo, side] of Object.entries(row.sides)) {
       if (!side) continue;
       const f = facts.sides.get(side.path) || {};
       const missing = isMissing(side);
@@ -269,7 +270,7 @@ export function formatClock(d) {
 /**
  * Head line above the table (ASCII only), so a redraw shows even when no cell changed.
  * refreshed: Date of this frame. watchSec: null for one run. source: 'gitlab', 'github', or null when none is set (then only `-`).
- * mrAt: Date of the last MR read, null before any or when not set. mrFailed: repos ('web' / 'api') whose last read failed.
+ * mrAt: Date of the last MR read, null before any or when not set. mrFailed: 마지막 읽기가 실패한 쪽 이름들.
  * Example: `track-board | refreshed 17:42:15 | every 15s | gitlab 17:41:30 FAILED(api)`.
  */
 export function headLine({ refreshed, watchSec, source, mrAt, mrFailed }) {
@@ -281,7 +282,7 @@ export function headLine({ refreshed, watchSec, source, mrAt, mrFailed }) {
 }
 
 /**
- * CLI args -> { watchSec }: null for one run, seconds for `--watch [sec]` (default 15); or { open: true } for `--open`.
+ * CLI args(`--workspace` 를 뗀 것) -> { watchSec }: null for one run, seconds for `--watch [sec]` (default 15); or { open: true } for `--open`.
  * Throws on anything else.
  */
 export function parseArgs(argv) {
@@ -291,7 +292,7 @@ export function parseArgs(argv) {
     if (argv.length === 1) return { watchSec: DEFAULT_WATCH_SEC };
     if (/^[1-9]\d*$/.test(argv[1])) return { watchSec: Number(argv[1]) };
   }
-  throw new Error(`usage: track-board.mjs [--watch [seconds] | --open] (got: ${argv.join(' ')})`);
+  throw new Error(`usage: track-board.mjs [--watch [seconds] | --open] [--workspace <name>] (got: ${argv.join(' ')})`);
 }
 
 // ---- --open: the board pane ----
@@ -311,16 +312,25 @@ export function descendants(procs, rootPid) {
   return found;
 }
 
-const isWatch = (p) => /^node(\.exe)?$/i.test(p.name) && /(^|[\s"'\\/])track-board\.mjs["']?\s+--watch(\s|$)/.test(p.cmdline || '');
+const NAME_ARG = String.raw`--workspace\s+(?:"([^"]*)"|(\S+))`;
+const WATCH = new RegExp(String.raw`(?:^|[\s"'\\/])track-board\.mjs["']?(?:\s+${NAME_ARG})?\s+--watch(?:\s|$)`);
+
+/** 이 작업공간의 watch 면 true. 손으로 띄워 이름이 없는 watch 는 어느 작업공간인지 알 수 없어 맞는 것으로 본다. */
+function isWatch(p, workspaceName) {
+  const cmdline = p.cmdline || '';
+  if (!/^node(\.exe)?$/i.test(p.name) || !WATCH.test(cmdline)) return false;
+  const named = new RegExp(String.raw`\s${NAME_ARG}`).exec(cmdline);
+  return !named || (named[1] ?? named[2]) === workspaceName;
+}
 
 /**
  * herdr panes -> what `--open` does. pane = { paneId, tabId, label (of its tab), agent (a coding agent holds it), procs (below its shell) }.
  * A pane whose shell runs the watch -> focus, whatever its tab is called. Else an idle shell in a BOARD_TAB tab -> rerun. Else create.
  * An agent's pane is never the board: a watch below it runs in the background, not on screen.
  */
-export function planOpen(panes) {
+export function planOpen(panes, workspaceName) {
   const shells = panes.filter((p) => !p.agent);
-  const live = shells.find((p) => p.procs.some(isWatch));
+  const live = shells.find((p) => p.procs.some((proc) => isWatch(proc, workspaceName)));
   if (live) return { action: 'focus', tabId: live.tabId };
   const idle = shells.find((p) => p.label === BOARD_TAB && p.procs.length === 0);
   if (idle) return { action: 'rerun', tabId: idle.tabId, paneId: idle.paneId };
@@ -328,20 +338,20 @@ export function planOpen(panes) {
 }
 
 /**
- * herdr workspace id for a new board tab: the one of the original web folder, else of the original api folder, else null.
+ * 새 현황 칸 탭을 둘 herdr workspace id: 원본 레포 폴더의 것을 설정 순서로 찾고, 없으면 null. repos = { <쪽>: 원본 폴더 }.
  * A track's own workspace is not used: it is closed together with its worktree, and the board would close with it.
  */
 export function pickWorkspace(workspaces, repos) {
-  for (const root of [repos.web, repos.api]) {
+  for (const root of Object.values(repos)) {
     const hit = workspaces.find((w) => w.worktree && normPath(w.worktree.checkout_path) === normPath(root));
     if (hit) return hit.workspace_id;
   }
   return null;
 }
 
-/** Command line for the pane shell. This form reads the same in PowerShell and bash. */
-export function boardCommand(cwd, script) {
-  return `cd "${cwd}"; node "${script}" --watch`;
+/** Command line for the pane shell. This form reads the same in PowerShell and bash. 이름을 넘겨 부른 쪽과 같은 작업공간을 띄운다. */
+export function boardCommand(cwd, script, workspaceName) {
+  return `cd "${cwd}"; node "${script}" --watch --workspace "${workspaceName}"`;
 }
 
 // ---- thin I/O layer ----
@@ -386,13 +396,12 @@ async function readPulls(repo, query, token) {
   }
 }
 
-/** MR lists { web, api } from the one MR source in settings; a list is null when its read failed. */
+/** 설정한 MR 원천에서 읽은 { <쪽>: MR 목록 }. a list is null when its read failed. */
 async function readMrLists(settings, token) {
-  const read = settings.github
-    ? (r) => readPulls(settings.github.repos[r], prQuery(settings.baseBranch), token)
-    : (r) => readMrs(settings.gitlab.host, settings.gitlab.projects[r], mrQuery(settings.baseBranch));
-  const [web, api] = await Promise.all([read('web'), read('api')]);
-  return { web, api };
+  const [ids, read] = settings.github
+    ? [settings.github.repos, (repo) => readPulls(repo, prQuery(settings.baseBranch), token)]
+    : [settings.gitlab.projects, (project) => readMrs(settings.gitlab.host, project, mrQuery(settings.baseBranch))];
+  return Object.fromEntries(await Promise.all(Object.entries(ids).map(async ([side, id]) => [side, await read(id)])));
 }
 
 /** { sha, ahead } of refs/remotes/origin/<branch> against refs/heads/<branch>; sha null when that ref is absent. */
@@ -428,17 +437,16 @@ async function readStart(side, root) {
   return startCache.get(key);
 }
 
-async function frame(state, now, settings) {
+async function frame(state, now, workspace, settings) {
   const token = process.env.GITHUB_TOKEN;
   if ((settings.gitlab || settings.github) && now - state.mrAt >= mrIntervalMs(settings, token)) {
     state.mrAt = now;
     state.mrs = await readMrLists(settings, token);
-    state.mrFailed = ['web', 'api'].filter((r) => state.mrs[r] === null);
+    state.mrFailed = Object.keys(state.mrs).filter((r) => state.mrs[r] === null);
   }
-  const [{ rows }, tabs] = await Promise.all([collectRows(), readTabs()]);
+  const [{ rows }, tabs] = await Promise.all([collectRows(workspace), readTabs()]);
   const sides = new Map();
-  await Promise.all(rows.flatMap((row) => ['web', 'api'].filter((r) => row[r]).map(async (r) => {
-    const side = row[r];
+  await Promise.all(rows.flatMap((row) => Object.values(row.sides).filter(Boolean).map(async (side) => {
     const [origin, start] = await Promise.all([readOrigin(side), readStart(side, row.suffix === '')]);
     sides.set(side.path, { origin, start });
   })));
@@ -446,10 +454,10 @@ async function frame(state, now, settings) {
 }
 
 /** Head line + table of one frame. A failed frame still gets the head line, with the error under it. */
-async function screen(state, watchSec, now, settings) {
+async function screen(state, watchSec, now, workspace, settings) {
   let body;
   try {
-    body = await frame(state, now, settings);
+    body = await frame(state, now, workspace, settings);
   } catch (err) {
     body = `ERROR: ${err.message}`;
   }
@@ -485,66 +493,72 @@ async function readPanes() {
 }
 
 /** Start the watch in an idle pane and wait until its process shows, so that the next `--open` finds it. */
-async function startBoard(paneId, cwd) {
+async function startBoard(paneId, cwd, workspaceName) {
   const self = fileURLToPath(import.meta.url).replace(/\\/g, '/');
-  await herdr('pane', 'run', paneId, boardCommand(cwd, self));
+  await herdr('pane', 'run', paneId, boardCommand(cwd, self, workspaceName));
   // Not `pane wait-output`: on a rerun the last frame of the dead watch is still on screen and would match.
   const deadline = Date.now() + OPEN_WAIT_MS;
-  while (planOpen(await readPanes()).action !== 'focus') {
+  while (planOpen(await readPanes(), workspaceName).action !== 'focus') {
     if (Date.now() > deadline) throw new Error(`the watch did not start in pane ${paneId}`);
   }
 }
 
 /** `--open`: one board pane for the user. Returns the line to print. */
-async function openBoard() {
+async function openBoard(workspace) {
   if (process.env.HERDR_ENV !== '1') throw new Error('not inside herdr (HERDR_ENV is not 1)');
   // readProcesses reads the process table with PowerShell. Elsewhere, run --watch in a pane by hand.
   if (process.platform !== 'win32') throw new Error('--open runs on Windows only; run --watch in a herdr pane by hand');
-  const repos = await findRepos();
-  const plan = planOpen(await readPanes());
+  const repos = repoPaths(workspace);
+  const [firstRepo] = Object.values(repos);
+  const plan = planOpen(await readPanes(), workspace.name);
   if (plan.action === 'focus') {
     await herdr('tab', 'focus', plan.tabId);
     return `현황 칸이 이미 떠 있다. 그 탭으로 옮겼다(${plan.tabId}).`;
   }
   if (plan.action === 'rerun') {
     await herdr('tab', 'focus', plan.tabId);
-    await startBoard(plan.paneId, repos.web);
+    await startBoard(plan.paneId, firstRepo, workspace.name);
     return `현황 칸 탭에서 다시 실행했다(${plan.tabId}).`;
   }
-  const workspace = pickWorkspace((await herdr('workspace', 'list')).workspaces, repos);
-  const made = await herdr('tab', 'create', ...(workspace ? ['--workspace', workspace] : []), '--cwd', repos.web, '--label', BOARD_TAB, '--focus');
-  await startBoard(made.root_pane.pane_id, repos.web);
+  const herdrId = pickWorkspace((await herdr('workspace', 'list')).workspaces, repos);
+  const made = await herdr('tab', 'create', ...(herdrId ? ['--workspace', herdrId] : []), '--cwd', firstRepo, '--label', BOARD_TAB, '--focus');
+  await startBoard(made.root_pane.pane_id, firstRepo, workspace.name);
   return `현황 칸 탭을 새로 띄웠다(${made.tab.tab_id}).`;
 }
 
 async function main() {
-  const { open, watchSec } = parseArgs(process.argv.slice(2));
+  const { name, rest } = takeWorkspaceArg(process.argv.slice(2));
+  const { open, watchSec } = parseArgs(rest);
+  const workspace = loadWorkspace(name);
+  if (workspace.repos.length === 0) {
+    console.log(noRepoLine(workspace));
+    return;
+  }
   if (open) {
     try {
-      console.log(await openBoard());
+      console.log(await openBoard(workspace));
     } catch (err) {
       // execFile messages carry the command's stderr on further lines; --open reports one line.
       throw new Error(err.message.trim().replace(/\s*[\r\n]+\s*/g, ' '));
     }
     return;
   }
-  const settings = boardSettings(readSettingsFile());
-  const state = { mrAt: -Infinity, mrFailed: [], mrs: { web: null, api: null } };
+  const settings = boardSettings(workspace);
+  const state = { mrAt: -Infinity, mrFailed: [], mrs: {} };
   if (watchSec === null) {
-    console.log(await screen(state, null, Date.now(), settings));
+    console.log(await screen(state, null, Date.now(), workspace, settings));
     return;
   }
   for (;;) {
     const started = Date.now();
-    const text = await screen(state, watchSec, started, settings);
+    const text = await screen(state, watchSec, started, workspace, settings);
     process.stdout.write(`\x1b[2J\x1b[3J\x1b[H${text}\n`);
     // Fixed rate: the next frame starts watchSec after this one started, not after it ended.
     await new Promise((resolve) => setTimeout(resolve, Math.max(0, watchSec * 1000 - (Date.now() - started))));
   }
 }
 
-const invoked = process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase();
-if (invoked) {
+if (isDirectRun(import.meta.url)) {
   main().then(() => process.exit(0), (err) => {
     console.log(`ERROR: ${err.message}`);
     process.exit(1);

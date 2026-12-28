@@ -1,53 +1,14 @@
 #!/usr/bin/env node
-// FE/BE worktree pair status. Read-only git, no fetch, ASCII output.
+// 작업공간 레포들의 워크트리 현황. git 은 읽기만 하고 fetch 하지 않는다. 레포가 있으면 출력은 ASCII 다.
 // Pure functions (parse, pair, flags, format) are exported; git calls and file reads live in the outer layer only.
 //
-// Settings (first match wins, per key):
-//   1. env SESSION_KIT_WORKSPACE / SESSION_KIT_FE_REPO / SESSION_KIT_BE_REPO
-//   2. JSON file: env SESSION_KIT_CONFIG, else session-kit.config.json next to this script
-//      { "workspace": "<absolute folder that holds both repos>", "feRepo": "<app>-web", "beRepo": "<app>-api" }
-//   3. defaults below (examples only; set your own values)
+// 사용: pair-status.mjs [--workspace <이름>]. 이름이 없으면 지금 폴더로 고른다. 설정 꼴은 settings.mjs 머리 주석에 있다.
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-export const DEFAULTS = {
-  workspace: path.join(os.homedir(), 'workspace'),
-  feRepo: 'myapp-web',
-  beRepo: 'myapp-api',
-};
-
-const CONFIG_KEYS = { workspace: 'SESSION_KIT_WORKSPACE', feRepo: 'SESSION_KIT_FE_REPO', beRepo: 'SESSION_KIT_BE_REPO' };
-
-/** The JSON settings file as an object: env SESSION_KIT_CONFIG, else next to this script. Missing -> {}; broken -> error. */
-export function readSettingsFile(env = process.env) {
-  const file = env.SESSION_KIT_CONFIG || path.join(path.dirname(fileURLToPath(import.meta.url)), 'session-kit.config.json');
-  try {
-    return JSON.parse(readFileSync(file, 'utf8'));
-  } catch (err) {
-    if (err.code !== 'ENOENT') throw new Error(`settings file ${file}: ${err.message}`);
-    return {};
-  }
-}
-
-/** Settings from env, then the JSON file, then DEFAULTS. A missing file is fine; a broken file is an error. */
-export function loadSettings(env = process.env) {
-  const fromFile = readSettingsFile(env);
-  const out = {};
-  for (const [key, envName] of Object.entries(CONFIG_KEYS)) out[key] = env[envName] || fromFile[key] || DEFAULTS[key];
-  return out;
-}
-
-/** Repo folders for the two sides: web = FE repo, api = BE repo. */
-export function repoPaths(settings) {
-  return {
-    web: path.join(settings.workspace, settings.feRepo),
-    api: path.join(settings.workspace, settings.beRepo),
-  };
-}
+import { isDirectRun } from './paths.mjs';
+import { loadWorkspace, noRepoLine, repoPaths, takeWorkspaceArg } from './settings.mjs';
 
 // Fixed flag order in output. Row-level codes first, then side-level codes.
 export const FLAG_ORDER = ['MISMATCH', 'UNPAIRED', 'MISSING', 'DETACHED', 'DIRTY', 'UNPUSHED', 'BEHIND', 'BLOCKED', 'DECIDE'];
@@ -156,20 +117,22 @@ export function suffixOf(wtPath, repoName) {
   return base;
 }
 
-/** Pair two parsed worktree lists by suffix. First entry of each list is the main worktree. */
-export function pairWorktrees(webList, apiList) {
+/**
+ * { <쪽>: 워크트리 목록 } 을 끝 이름으로 묶는다 -> [{ suffix, sides: { <쪽>: 워크트리 | null } }].
+ * 각 목록의 첫 항목이 원본 워크트리다.
+ */
+export function pairWorktrees(lists) {
   const rows = new Map();
-  const add = (side, list) => {
-    if (list.length === 0) return;
+  const none = Object.fromEntries(Object.keys(lists).map((side) => [side, null]));
+  for (const [side, list] of Object.entries(lists)) {
+    if (list.length === 0) continue;
     const repoName = baseName(list[0].path);
     for (const wt of list) {
       const sfx = suffixOf(wt.path, repoName);
-      if (!rows.has(sfx)) rows.set(sfx, { suffix: sfx, web: null, api: null });
-      rows.get(sfx)[side] = wt;
+      if (!rows.has(sfx)) rows.set(sfx, { suffix: sfx, sides: { ...none } });
+      rows.get(sfx).sides[side] = wt;
     }
-  };
-  add('web', webList);
-  add('api', apiList);
+  }
   return [...rows.values()].sort((a, b) => (a.suffix < b.suffix ? -1 : a.suffix > b.suffix ? 1 : 0));
 }
 
@@ -210,23 +173,27 @@ export function sideFlags(side) {
   return flags;
 }
 
-/** 'Y' same branch name, 'N' different, '-' not comparable (one side absent or detached). */
+/** 브랜치가 있는 쪽끼리 비교한다. 'Y' 모두 같다, 'N' 다른 것이 있다, '-' 비교할 쪽이 둘이 안 된다(없음 · detached). */
 export function sameBranch(row) {
-  if (!row.web || !row.api || !row.web.branch || !row.api.branch) return '-';
-  return row.web.branch === row.api.branch ? 'Y' : 'N';
+  const branches = Object.values(row.sides).map((s) => s && s.branch).filter(Boolean);
+  if (branches.length < 2) return '-';
+  return new Set(branches).size === 1 ? 'Y' : 'N';
 }
 
-/** Row flags: CODE when on both sides or row-level, CODE:web / CODE:api when on one side. A `plan-` row never gets UNPAIRED. */
+/**
+ * 행 플래그. 모든 쪽에 있으면 CODE, 일부에만 있으면 CODE:<쪽>(여럿이면 CODE:<쪽>+<쪽>).
+ * UNPAIRED 는 레포가 둘 이상인데 한 쪽에만 있을 때다. `plan-` · `test-` 행에는 붙이지 않는다.
+ */
 export function rowFlags(row) {
+  const names = Object.keys(row.sides);
+  const present = names.filter((n) => row.sides[n]);
   const found = new Map();
   if (sameBranch(row) === 'N') found.set('MISMATCH', 'MISMATCH');
-  if ((!row.web || !row.api) && !isSingleRepoTrack(row.suffix)) found.set('UNPAIRED', row.web ? 'UNPAIRED:web' : 'UNPAIRED:api');
-  const web = new Set(sideFlags(row.web));
-  const api = new Set(sideFlags(row.api));
+  if (names.length > 1 && present.length === 1 && !isSingleRepoTrack(row.suffix)) found.set('UNPAIRED', `UNPAIRED:${present[0]}`);
+  const flags = new Map(names.map((n) => [n, sideFlags(row.sides[n])]));
   for (const code of FLAG_ORDER) {
-    if (web.has(code) && api.has(code)) found.set(code, code);
-    else if (web.has(code)) found.set(code, code + ':web');
-    else if (api.has(code)) found.set(code, code + ':api');
+    const on = names.filter((n) => flags.get(n).includes(code));
+    if (on.length > 0) found.set(code, on.length === names.length ? code : `${code}:${on.join('+')}`);
   }
   const out = FLAG_ORDER.filter((c) => found.has(c)).map((c) => found.get(c));
   return out.length ? out : ['OK'];
@@ -246,17 +213,18 @@ export function formatSide(side) {
   return `${name} ${side.modified}/${side.untracked} ${upstreamText(side)} ${side.date || '?'}`;
 }
 
+/** counts = { <쪽>: 워크트리 수 }. */
 export function formatReport(rows, counts) {
   const flagged = rows.filter((r) => rowFlags(r)[0] !== 'OK').length;
   const lines = [
     'pair status | ahead/behind = vs LOCAL upstream ref (no fetch) | side = branch mod/untracked +ahead/-behind last-commit',
-    `rows ${rows.length}: ok ${rows.length - flagged}, flagged ${flagged} | worktrees web ${counts.web}, api ${counts.api}`,
+    `rows ${rows.length}: ok ${rows.length - flagged}, flagged ${flagged} | worktrees ${Object.entries(counts).map(([side, n]) => `${side} ${n}`).join(', ')}`,
   ];
   for (const r of rows) {
     lines.push(`${r.suffix === '' ? '(root)' : r.suffix} same=${sameBranch(r)} ${rowFlags(r).join(',')}`);
-    for (const sideName of ['web', 'api']) {
-      lines.push(`  ${sideName}: ${formatSide(r[sideName])}`);
-      for (const p of (r[sideName] && r[sideName].progress) || []) lines.push(`    ${formatProgress(p)}`);
+    for (const [sideName, side] of Object.entries(r.sides)) {
+      lines.push(`  ${sideName}: ${formatSide(side)}`);
+      for (const p of (side && side.progress) || []) lines.push(`    ${formatProgress(p)}`);
     }
   }
   return lines.join('\n');
@@ -306,34 +274,31 @@ async function enrich(wt) {
   return { ...side, ...parseStatusV2(status), date: date.trim(), progress };
 }
 
-/** Main repo folders { web, api } from the settings. */
-export async function findRepos() {
-  return repoPaths(loadSettings());
-}
-
-/** Worktrees of both repos, enriched and paired -> { rows, counts: { web, api } }. */
-export async function collectRows() {
-  const repos = await findRepos();
-  const [webText, apiText] = await Promise.all([
-    git(repos.web, ['worktree', 'list', '--porcelain']),
-    git(repos.api, ['worktree', 'list', '--porcelain']),
-  ]);
-  const webList = parseWorktreePorcelain(webText);
-  const apiList = parseWorktreePorcelain(apiText);
-  const [webSides, apiSides] = await Promise.all([
-    Promise.all(webList.map(enrich)),
-    Promise.all(apiList.map(enrich)),
-  ]);
-  return { rows: pairWorktrees(webSides, apiSides), counts: { web: webList.length, api: apiList.length } };
+/** 작업공간 모든 레포의 워크트리를 읽어 묶는다 -> { rows, counts: { <쪽>: 워크트리 수 } }. */
+export async function collectRows(workspace) {
+  const entries = await Promise.all(Object.entries(repoPaths(workspace)).map(async ([side, repo]) => {
+    const list = parseWorktreePorcelain(await git(repo, ['worktree', 'list', '--porcelain']));
+    return [side, await Promise.all(list.map(enrich))];
+  }));
+  return {
+    rows: pairWorktrees(Object.fromEntries(entries)),
+    counts: Object.fromEntries(entries.map(([side, list]) => [side, list.length])),
+  };
 }
 
 async function main() {
-  const { rows, counts } = await collectRows();
+  const { name, rest } = takeWorkspaceArg(process.argv.slice(2));
+  if (rest.length > 0) throw new Error(`usage: pair-status.mjs [--workspace <name>] (got: ${rest.join(' ')})`);
+  const workspace = loadWorkspace(name);
+  if (workspace.repos.length === 0) {
+    console.log(noRepoLine(workspace));
+    return;
+  }
+  const { rows, counts } = await collectRows(workspace);
   console.log(formatReport(rows, counts));
 }
 
-const invoked = process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase();
-if (invoked) {
+if (isDirectRun(import.meta.url)) {
   main().then(() => process.exit(0), (err) => {
     console.log(`ERROR: ${err.message}`);
     process.exit(1);

@@ -1,5 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   normPath, tabLabelsByPath, tabCell, formatTime, parseReflogOldest, startCell,
   isPushed, pickMr, mrCell, judgeStatus, displayWidth, boardLines, renderTable, parseArgs,
@@ -7,23 +12,38 @@ import {
   prQuery, githubHeaders, mrIntervalMs, fromGithubPulls,
 } from './track-board.mjs';
 
-// ---- settings: optional baseBranch and gitlab keys of session-kit.config.json ----
+// ---- settings: 작업공간의 선택 키 baseBranch · gitlab · github ----
+
+/** 레포 두 개(web · api)인 작업공간. */
+const shop = (keys = {}) => ({
+  name: 'shop', root: 'C:/w', repos: [{ name: 'shop-web', side: 'web' }, { name: 'shop-api', side: 'api' }], ...keys,
+});
 
 test('boardSettings: no keys -> base develop, no MR source', () => {
-  assert.deepEqual(boardSettings({}), { baseBranch: 'develop', gitlab: null, github: null });
-  assert.deepEqual(boardSettings({ workspace: '/ws', gitlab: null }), { baseBranch: 'develop', gitlab: null, github: null });
+  assert.deepEqual(boardSettings(shop()), { baseBranch: 'develop', gitlab: null, github: null });
+  assert.deepEqual(boardSettings(shop({ gitlab: null })), { baseBranch: 'develop', gitlab: null, github: null });
+});
+
+test('boardSettings: MR 원천의 값은 설정의 쪽마다 하나다 — 1개 · 3개', () => {
+  const one = { ...shop(), repos: [{ name: 'shop-app', side: 'app' }] };
+  assert.deepEqual(boardSettings({ ...one, github: { repos: { app: 'acme/shop-app' } } }).github, { repos: { app: 'acme/shop-app' } });
+  const three = { ...shop(), repos: [...shop().repos, { name: 'shop-app', side: 'app' }] };
+  assert.deepEqual(boardSettings({ ...three, gitlab: { host: 'h', projects: { web: 1, api: 2, app: 3 } } }).gitlab,
+    { host: 'h', projects: { web: '1', api: '2', app: '3' } });
+  assert.throws(() => boardSettings({ ...three, gitlab: { host: 'h', projects: { web: 1, api: 2 } } }), /settings gitlab: .*web, api, app$/);
+  assert.throws(() => boardSettings({ ...three, github: { repos: { web: 'a/b', api: 'a/c' } } }), /settings github: .*web, api, app$/);
 });
 
 test('boardSettings: baseBranch and gitlab read; project ids become strings', () => {
-  const s = boardSettings({ baseBranch: 'main', gitlab: { host: 'gitlab.example.com', projects: { web: 12, api: 'group%2Fshop-api' } } });
+  const s = boardSettings(shop({ baseBranch: 'main', gitlab: { host: 'gitlab.example.com', projects: { web: 12, api: 'group%2Fshop-api' } } }));
   assert.deepEqual(s, { baseBranch: 'main', gitlab: { host: 'gitlab.example.com', projects: { web: '12', api: 'group%2Fshop-api' } }, github: null });
 });
 
 test('boardSettings: a gitlab key without host or both projects throws', () => {
-  assert.throws(() => boardSettings({ gitlab: {} }), /settings gitlab/);
-  assert.throws(() => boardSettings({ gitlab: { host: 'h', projects: { web: 1 } } }), /settings gitlab/);
-  assert.throws(() => boardSettings({ gitlab: { projects: { web: 1, api: 2 } } }), /settings gitlab/);
-  assert.throws(() => boardSettings({ gitlab: 'h' }), /settings gitlab/);
+  assert.throws(() => boardSettings(shop({ gitlab: {} })), /settings gitlab/);
+  assert.throws(() => boardSettings(shop({ gitlab: { host: 'h', projects: { web: 1 } } })), /settings gitlab/);
+  assert.throws(() => boardSettings(shop({ gitlab: { projects: { web: 1, api: 2 } } })), /settings gitlab/);
+  assert.throws(() => boardSettings(shop({ gitlab: 'h' })), /settings gitlab/);
 });
 
 test('mrQuery: target branch is the base branch, URL-encoded', () => {
@@ -32,21 +52,21 @@ test('mrQuery: target branch is the base branch, URL-encoded', () => {
 });
 
 test('boardSettings: github repos read as owner/repo', () => {
-  const s = boardSettings({ github: { repos: { web: 'acme/shop-web', api: 'acme/shop.api' } } });
+  const s = boardSettings(shop({ github: { repos: { web: 'acme/shop-web', api: 'acme/shop.api' } } }));
   assert.deepEqual(s, { baseBranch: 'develop', gitlab: null, github: { repos: { web: 'acme/shop-web', api: 'acme/shop.api' } } });
 });
 
 test('boardSettings: a github key without two owner/repo values throws', () => {
-  assert.throws(() => boardSettings({ github: {} }), /settings github/);
-  assert.throws(() => boardSettings({ github: { repos: { web: 'acme/shop-web' } } }), /settings github/);
-  assert.throws(() => boardSettings({ github: { repos: { web: 'shop-web', api: 'acme/shop-api' } } }), /settings github/);
-  assert.throws(() => boardSettings({ github: { repos: { web: 'acme/shop-web', api: 'acme/x/../y' } } }), /settings github/);
-  assert.throws(() => boardSettings({ github: 'acme/shop-web' }), /settings github/);
+  assert.throws(() => boardSettings(shop({ github: {} })), /settings github/);
+  assert.throws(() => boardSettings(shop({ github: { repos: { web: 'acme/shop-web' } } })), /settings github/);
+  assert.throws(() => boardSettings(shop({ github: { repos: { web: 'shop-web', api: 'acme/shop-api' } } })), /settings github/);
+  assert.throws(() => boardSettings(shop({ github: { repos: { web: 'acme/shop-web', api: 'acme/x/../y' } } })), /settings github/);
+  assert.throws(() => boardSettings(shop({ github: 'acme/shop-web' })), /settings github/);
 });
 
 test('boardSettings: gitlab and github together throws', () => {
   const both = { gitlab: { host: 'h', projects: { web: 1, api: 2 } }, github: { repos: { web: 'a/b', api: 'a/c' } } };
-  assert.throws(() => boardSettings(both), /not both/);
+  assert.throws(() => boardSettings(shop(both)), /not both/);
 });
 
 test('prQuery: PRs to the base branch, all states, latest updated first, URL-encoded', () => {
@@ -69,6 +89,14 @@ test('mrIntervalMs: GitHub without a token reads every 5 min; with a token or Gi
   assert.equal(mrIntervalMs(gh, undefined), 300000);
   assert.equal(mrIntervalMs(gh, 't0k3n'), 60000);
   assert.equal(mrIntervalMs(gl, undefined), 60000);
+});
+
+test('mrIntervalMs: 토큰 없는 GitHub 는 레포 수와 상관없이 시간당 24회를 넘지 않고 5분보다 잦지 않다', () => {
+  const gh = (n) => ({ gitlab: null, github: { repos: Object.fromEntries(Array.from({ length: n }, (_, i) => [`s${i}`, 'a/b'])) } });
+  assert.equal(mrIntervalMs(gh(1), undefined), 300000);
+  assert.equal(mrIntervalMs(gh(3), undefined), 450000); // 3개 × 시간당 8번 = 24회
+  assert.equal(mrIntervalMs(gh(6), undefined), 900000);
+  assert.equal(mrIntervalMs(gh(6), 't0k3n'), 60000);
 });
 
 // ---- GitHub PR list -> MR shape. Fields follow the REST "List pull requests" response; values are fake. ----
@@ -302,13 +330,15 @@ test('renderTable: columns line up by display width; last column not padded', ()
 
 test('boardLines: one line per present side, web before api, cells in header order', () => {
   const rows = [
-    { suffix: '', web: side({ path: 'C:/w/myapp-web', branch: 'develop', upstream: 'origin/develop' }), api: null },
+    { suffix: '', sides: { web: side({ path: 'C:/w/myapp-web', branch: 'develop', upstream: 'origin/develop' }), api: null } },
     {
       suffix: 'x',
-      web: side({ path: 'C:/w/myapp-web-x' }),
-      api: side({ path: 'C:/w/myapp-api-x', ahead: null, upstream: null }),
+      sides: {
+        web: side({ path: 'C:/w/myapp-web-x' }),
+        api: side({ path: 'C:/w/myapp-api-x', ahead: null, upstream: null }),
+      },
     },
-    { suffix: 'gone', web: side({ path: 'C:/w/myapp-web-gone', prunable: true }), api: null },
+    { suffix: 'gone', sides: { web: side({ path: 'C:/w/myapp-web-gone', prunable: true }), api: null } },
   ];
   const facts = {
     tabs: tabLabelsByPath(tabJson([tab('wA:t1', '2')]), agentJson([agent('wA:t1', 'C:\\w\\myapp-api-x')])),
@@ -324,6 +354,21 @@ test('boardLines: one line per present side, web before api, cells in header ord
     ['-', 'x', 'web', 'feat/x', '12-01 09:00', '+0/-0', '!14 opened', 'MR 열림'],
     ['2', 'x', 'api', 'feat/x', '12-01 09:01', 'no-up', '?', '진행'],
     ['-', 'gone', 'web', 'feat/x', '-', 'MISSING', '-', '-'],
+  ]);
+});
+
+test('boardLines: 레포 3개 -> 쪽 이름과 순서는 행을 따르고, MR 은 그 쪽 목록에서 고른다', () => {
+  const at = (name) => side({ path: `C:/w/${name}-x` });
+  const rows = [{ suffix: 'x', sides: { web: at('myapp-web'), api: null, app: at('myapp-app') } }];
+  const origin = { sha: HEAD, ahead: 0 };
+  const facts = {
+    tabs: null,
+    mrs: { web: [], api: [], app: [mrOf(3, 'opened', HEAD)] },
+    sides: new Map(['myapp-web', 'myapp-app'].map((n) => [`C:/w/${n}-x`, { origin, start: '-' }])),
+  };
+  assert.deepEqual(boardLines(rows, facts), [
+    ['-', 'x', 'web', 'feat/x', '-', '+0/-0', '-', '푸시됨'],
+    ['-', 'x', 'app', 'feat/x', '-', '+0/-0', '!3 opened', 'MR 열림'],
   ]);
 });
 
@@ -439,6 +484,16 @@ test('planOpen: not a watch -> another node script, a one-run or --open board, a
   }
 });
 
+test('planOpen: 작업공간 이름이 있는 watch 는 그 작업공간일 때만 옮겨 간다', () => {
+  const plan = (args, name) => planOpen([pane('a', { procs: [proc(1, 100, 'node.exe', `node "C:/k/track-board.mjs" ${args}`)] })], name).action;
+  assert.equal(plan('--watch --workspace myapp', 'myapp'), 'focus');
+  assert.equal(plan('--watch 30 --workspace "my app"', 'my app'), 'focus');
+  assert.equal(plan('--workspace myapp --watch', 'myapp'), 'focus');
+  assert.equal(plan('--watch --workspace myapp', 'personal'), 'create');
+  assert.equal(plan('--workspace "my app" --watch', 'my'), 'create');
+  assert.equal(plan('--watch', 'personal'), 'focus'); // 손으로 띄운 watch: 어느 작업공간인지 모른다
+});
+
 test('planOpen: 현황 칸 tab whose watch died (idle shell) -> rerun in that pane', () => {
   assert.deepEqual(planOpen([pane('a'), pane('b', { label: BOARD_TAB })]), { action: 'rerun', tabId: 't-b', paneId: 'b' });
 });
@@ -491,9 +546,60 @@ test('pickWorkspace: the workspace of an original folder, web before api, never 
   assert.equal(pickWorkspace([track, ws('wN')], repos), null);
 });
 
-test('boardCommand: goes to the original folder, then runs the absolute script path with --watch, quoted for blanks', () => {
-  assert.equal(
-    boardCommand('C:/w x/myapp-web', 'C:/a b/track-board.mjs'),
-    'cd "C:/w x/myapp-web"; node "C:/a b/track-board.mjs" --watch',
-  );
+test('boardCommand: goes to the original folder, then runs the absolute script path with --watch and the workspace, quoted for blanks', () => {
+  const command = boardCommand('C:/w x/myapp-web', 'C:/a b/track-board.mjs', 'my app');
+  assert.equal(command, 'cd "C:/w x/myapp-web"; node "C:/a b/track-board.mjs" --watch --workspace "my app"');
+  // 띄운 watch 를 다음 --open 이 찾아야 한다.
+  assert.equal(planOpen([pane('a', { procs: [proc(1, 100, 'node.exe', command.split('; ')[1])] })], 'my app').action, 'focus');
+});
+
+// ---- 스크립트 직접 실행: herdr 도 네트워크도 부르기 전에 끝나는 길만 돌린다 ----
+
+const SCRIPT = fileURLToPath(new URL('./track-board.mjs', import.meta.url));
+
+/** 레포가 없는 작업공간 personal 에서 스크립트를 돌린다. use 는 임시 폴더를 받아 돌릴 스크립트 경로로 run 을 부른다. */
+function runInEmptyWorkspace(args, use = (root, run) => run(SCRIPT)) {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'track-board-'));
+  try {
+    const file = path.join(root, 'config.json');
+    writeFileSync(file, JSON.stringify({ workspaces: { personal: { root, repos: [] } } }));
+    const env = { ...process.env, SESSION_KIT_CONFIG: file };
+    return use(root, (script) => spawnSync(process.execPath, [script, ...args], { cwd: root, env, encoding: 'utf8', windowsHide: true, timeout: 20000 }));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test('실행: 레포 0개 -> 한 번 · --watch · --open 모두 「레포 없음」 한 줄, 종료코드 0', () => {
+  for (const args of [[], ['--watch', '1'], ['--open']]) {
+    const r = runInEmptyWorkspace(args);
+    assert.equal(r.stdout, '레포 없음 (작업공간 personal)\n', args.join(' '));
+    assert.equal(r.status, 0);
+  }
+});
+
+test('실행: 모르는 작업공간 이름 -> 이름 목록과 종료코드 1', () => {
+  const r = runInEmptyWorkspace(['--workspace', 'shop']);
+  assert.equal(r.stdout, 'ERROR: unknown workspace "shop". Workspaces: personal\n');
+  assert.equal(r.status, 1);
+});
+
+test('실행: 정션 경로로 불러도 돈다', (t) => {
+  const r = runInEmptyWorkspace([], (root, run) => {
+    const link = path.join(root, 'link');
+    try {
+      symlinkSync(path.dirname(SCRIPT), link, 'junction');
+    } catch (e) {
+      t.skip(`junction not available: ${e.code}`);
+      return null;
+    }
+    try {
+      return run(path.join(link, 'track-board.mjs'));
+    } finally {
+      unlinkSync(link); // 임시 폴더를 지우기 전에 끊는다. 링크를 따라가 원본을 지우지 않게 한다
+    }
+  });
+  if (!r) return;
+  assert.equal(r.stdout, '레포 없음 (작업공간 personal)\n');
+  assert.equal(r.status, 0);
 });

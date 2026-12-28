@@ -1,6 +1,16 @@
 {
-  "workspace": "C:/work",
-  "feRepo": "myapp-web",
-  "beRepo": "myapp-api",
-  "baseBranch": "develop"
+  "workspaces": {
+    "myapp": {
+      "root": "C:/work",
+      "repos": [
+        { "name": "myapp-web", "side": "web" },
+        { "name": "myapp-api", "side": "api" }
+      ],
+      "homeRepo": "myapp-api",
+      "baseBranch": "develop",
+      "deployBranches": ["stage", "production"],
+      "riskCommand": null
+    },
+    "personal": { "root": "C:/personal", "repos": [] }
+  }
 }
