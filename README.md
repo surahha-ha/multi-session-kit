@@ -39,6 +39,8 @@ FE 레포와 BE 레포를 함께 고치는 서비스였습니다. 처음에는 F
 
 「짝」은 FE 와 BE 에 같은 끝 이름으로 만든 워크트리 두 개입니다. 예를 들어 `myapp-web-login` 과 `myapp-api-login` 은 `login` 트랙의 짝입니다.
 
+이 문서는 레포가 web · api 둘인 경우를 예로 씁니다. 레포가 하나거나 셋 이상이어도 같은 구조를 씁니다. 함께 다루는 레포 묶음을 「작업공간」이라고 부르고, 설정 파일에 적습니다.
+
 진행 파일은 트랙의 목표 · 완료 기준 · 태스크 표를 담은 마크다운 파일입니다. 표의 `상태` 칸을 보면 누구든 그 일이 어디까지 왔는지 압니다.
 
 ## 하루 흐름은 어떻게 되나요?
@@ -75,7 +77,7 @@ FE 레포와 BE 레포를 함께 고치는 서비스였습니다. 처음에는 F
 
 ## 현황판은 무엇을 보여 주나요?
 
-`pair-status.mjs` 는 두 레포의 워크트리를 끝 이름으로 짝 지어 한 줄씩 보여 줍니다. git 을 읽기만 하고 fetch 는 하지 않습니다.
+`pair-status.mjs` 는 작업공간 레포들의 워크트리를 끝 이름으로 짝 지어 한 줄씩 보여 줍니다. git 을 읽기만 하고 fetch 는 하지 않습니다.
 
 아래는 실제 출력 함수에 가짜 상태를 넣어 찍은 예입니다.
 
@@ -118,14 +120,14 @@ plan-search same=- DIRTY:api,UNPUSHED:api,BLOCKED:api,DECIDE:api
 ## 설치 개요
 
 1. 전제를 확인한다: Claude Code · git · Node.js. 선택: herdr · glab · graft.
-2. FE 레포 · BE 레포 이름과 작업공간 폴더를 정한다.
+2. 작업공간 이름 · 폴더와 레포 이름을 정한다.
 3. 스킬 두 개를 `~/.claude/skills/` 에, 커맨드 두 개를 `~/.claude/commands/` 에 복사한다.
-4. `session-kit.config.json` 에 이름과 폴더를 적는다. MR 칸을 쓰면 `gitlab` 이나 `github` 중 하나를 적는다.
-5. 두 원본 폴더의 `CLAUDE.local.md` 에 트랙 제안 절을 넣는다.
-6. (선택) 이어받기 명령 분기 · graft 대책 · 시험 중 훅을 넣는다.
+4. `~/.claude/session-kit/config.json` 의 `workspaces` 에 폴더와 레포를 적는다. MR 칸을 쓰면 `gitlab` 이나 `github` 중 하나를 적는다.
+5. 원본 폴더마다 `CLAUDE.local.md` 에 트랙 제안 절을 넣는다.
+6. (선택) 이어받기 명령 분기 · graft 대책을 넣는다.
 7. FE 원본 폴더에서 「세션 현황」이라고 말해 확인한다.
 
-자세한 단계와 되돌리는 방법은 [INSTALL.md](INSTALL.md) 에 있습니다. [SESSION-KIT.md](SESSION-KIT.md) 는 이 README · 설치 절차 · 모든 파일 본문을 한 파일에 모은 판입니다.
+자세한 단계와 되돌리는 방법은 [INSTALL.md](INSTALL.md) 에 있습니다. v1 설정에서 옮기는 방법은 그 문서의 「옛 설정에서 옮긴다」 절입니다. [SESSION-KIT.md](SESSION-KIT.md) 는 이 README · 설치 절차 · 모든 파일 본문을 한 파일에 모은 판입니다.
 
 ## 무엇이 필요한가요?
 
@@ -133,8 +135,8 @@ plan-search same=- DIRTY:api,UNPUSHED:api,BLOCKED:api,DECIDE:api
 | - | - | - |
 | Claude Code | 예 | 모든 세션 |
 | git | 예 | 워크트리 · 현황판 |
-| Node.js | 예 | `pair-status.mjs` · `track-board.mjs` · 훅. 검증은 v24 에서 했다 |
-| herdr | 아니오 | 작업 세션 창을 자동으로 연다. 현황 칸을 띄운다. 없으면 `cd <워크트리> && claude` 한 줄을 받는다 |
+| Node.js | 예 | `pair-status.mjs` · `track-board.mjs` · 유출 검사. 검증은 v24 에서 했다 |
+| herdr | 아니오 | 작업 세션 창을 자동으로 연다. 현황 칸을 띄운다. 없으면 `cd <워크트리>; claude` 한 줄을 받는다 |
 | glab | 아니오 | 현황 칸의 MR 칸을 GitLab 에서 읽는다. 없으면 MR 칸이 `?` 다. GitHub PR 은 glab 없이 읽는다 |
 | graft | 아니오 | 코드 색인 도구. 쓰면 워크트리마다 stamp 를 복사한다 |
 
@@ -147,24 +149,34 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 | `README.md` | 이 소개 |
 | `INSTALL.md` | 설치 · 확인 · 되돌리기 절차 |
 | `SESSION-KIT.md` | 단일 파일판. `scripts/build-bundle.mjs` 가 만든다 |
+| `docs/design-v2.md` | v2 설계: 결정 · 순서 · 하지 않는 것 |
 | `skills/control-session/SKILL.md` | 관제 창(통합 세션) 절차 · 닫기 전 기록 · 공유 메모리 쓰기 규칙 |
+| `skills/control-session/TRACK_OPEN.md` | 트랙 · 기획 트랙 · 시험 세션을 여는 절차 |
+| `skills/control-session/TRACK_CLOSE.md` | 인수 검증과 트랙 정리 절차 |
+| `skills/control-session/TRACK_BOARD.md` | 현황 칸을 띄우고 읽는 방법 |
+| `skills/control-session/settings.mjs` | 설정 파일을 읽고 검사한다 |
+| `skills/control-session/settings.test.mjs` | 설정 테스트 |
+| `skills/control-session/paths.mjs` | 스크립트들이 함께 쓰는 경로 함수 |
 | `skills/control-session/pair-status.mjs` | 현황판 스크립트 |
 | `skills/control-session/pair-status.test.mjs` | 현황판 테스트 |
 | `skills/control-session/track-board.mjs` | 현황 칸 스크립트 |
 | `skills/control-session/track-board.test.mjs` | 현황 칸 테스트 |
 | `skills/control-session/find-cwd.ps1` | Windows 전용. 지워지지 않는 워크트리 폴더를 잡은 프로세스를 찾는다 |
-| `skills/control-session/session-kit.config.example.json` | 설정 예시 |
-| `skills/work-session/SKILL.md` | 작업 세션 · 기획 트랙 · 시험 세션 · 기본 브랜치 병합 절차 |
+| `skills/control-session/session-kit.config.example.json` | 설정 예시. `~/.claude/session-kit/config.json` 으로 복사해 고친다 |
+| `skills/work-session/SKILL.md` | 작업 세션의 시작 · 진행 · 종료 절차 |
+| `skills/work-session/PLAN_TRACK.md` | 기획 트랙 절차 |
+| `skills/work-session/TEST_SESSION.md` | 시험 세션 절차 |
+| `skills/work-session/MERGE.md` | 기본 브랜치 병합 절차 · 등급 명령의 출력 꼴 |
 | `skills/work-session/PROGRESS_TEMPLATE.md` | 진행 파일 틀 |
 | `skills/work-session/PLAN_TEMPLATE.md` | 기획 문서 틀 |
 | `commands/pair-status.md` | `/pair-status` 커맨드. 어느 창에서나 현황을 본다 |
 | `commands/track-board.md` | `/track-board` 커맨드. 현황 칸을 띄운다 |
 | `snippets/CLAUDE.local.track-proposal.md` | 원본 폴더 `CLAUDE.local.md` 에 넣는 트랙 제안 절 |
 | `snippets/handoff-worktree-branch.md` | 이어받기 명령에 넣는 워크트리 분기 절 |
-| `snippets/settings.local.hooks.json` | 시험 중 훅 배선 예시 |
-| `hooks/sibling-read-nudge.cjs` | 시험 중 훅: 통합 세션이 BE 소스를 읽기 시작하면 위임을 한 번 알린다 |
-| `hooks/sibling-read-nudge.test.cjs` | 훅 테스트 |
 | `scripts/build-bundle.mjs` | `SESSION-KIT.md` 를 다시 만든다 |
+| `scripts/leak-check.mjs` | 회사 정보가 든 커밋과 푸시를 막는 유출 검사 |
+| `scripts/leak-check*.test.mjs` · `scripts/leak-check.testkit.mjs` | 유출 검사 테스트와 그 도우미 |
+| `.githooks/` | 유출 검사를 부르는 git 훅. 이 저장소에 커밋할 때만 켠다 |
 
 ## 포함하지 않은 것
 
@@ -179,7 +191,7 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 | 요구사항 인터뷰 명령 | 사용자에게 질문을 이어서 한다 | 있으면 안내하라고만 적었다 |
 | 상태 줄 컨텍스트 표시 | 세션 크기를 보여 준다 | 없다 |
 | 프로젝트 플러그인 에이전트 · 스킬 | 커밋 · 리뷰 · 테스트 | 없다 |
-| 커밋 등급 · 리뷰 기록 도구 | 기본 브랜치 자동 병합의 조건 A · B 를 판정한다 | 판정 규칙과 출력 꼴만 work-session 「기본 브랜치 병합」에 적었다. 없으면 늘 사용자에게 묻는다 |
+| 커밋 등급 · 리뷰 기록 도구 | 기본 브랜치 자동 병합의 조건 A · B 를 판정한다 | 판정 규칙과 출력 꼴만 `MERGE.md` 에 적었다. 도구가 있으면 설정 `riskCommand` 에 명령을 적는다. 없으면 늘 사용자에게 묻는다 |
 | 서브에이전트 git 쓰기 차단 훅 | 서브에이전트의 git 쓰기를 막는다 | 그 훅이 있는 환경의 절차만 적었다 |
 
 ## 상태
@@ -188,5 +200,7 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 - 스킬 두 개 · 현황판 · 현황 칸은 실제로 쓰는 중이다.
 - 현황 칸 `--open` 은 Windows 에서만 검증했다.
 - 현황 칸 MR 원천은 GitLab 또는 GitHub 다. GitHub 는 공개 레포 인증 없는 읽기만 실제로 돌려 봤다.
-- `hooks/sibling-read-nudge.cjs` 는 시험 중이다(효과 판정 전). 선택 사항이다.
+- v2 로 바꾸는 중이다. 설계와 순서는 [docs/design-v2.md](docs/design-v2.md) 에 있다.
+  - 반영했다: 새 설정 꼴 · 레포 수 0개부터 여러 개까지 · 스킬 문서 나눔 · 유출 검사.
+  - 아직 없다: 가닥 · 결정 기록 스크립트 · 「내 차례」 · 알림 훅 · 플러그인.
 - 숫자(git 명령 약 22회 · 새 세션 약 88k 토큰)는 원래 환경의 실측값이다. 환경마다 다르다.

@@ -11,6 +11,12 @@ const OUT = 'SESSION-KIT.md';
 // [kit path, install target, fence language]
 const FILES = [
   ['skills/control-session/SKILL.md', '~/.claude/skills/control-session/SKILL.md', 'markdown'],
+  ['skills/control-session/TRACK_OPEN.md', '~/.claude/skills/control-session/TRACK_OPEN.md', 'markdown'],
+  ['skills/control-session/TRACK_CLOSE.md', '~/.claude/skills/control-session/TRACK_CLOSE.md', 'markdown'],
+  ['skills/control-session/TRACK_BOARD.md', '~/.claude/skills/control-session/TRACK_BOARD.md', 'markdown'],
+  ['skills/control-session/settings.mjs', '~/.claude/skills/control-session/settings.mjs', 'js'],
+  ['skills/control-session/settings.test.mjs', '~/.claude/skills/control-session/settings.test.mjs', 'js'],
+  ['skills/control-session/paths.mjs', '~/.claude/skills/control-session/paths.mjs', 'js'],
   ['skills/control-session/pair-status.mjs', '~/.claude/skills/control-session/pair-status.mjs', 'js'],
   ['skills/control-session/pair-status.test.mjs', '~/.claude/skills/control-session/pair-status.test.mjs', 'js'],
   ['skills/control-session/session-kit.config.example.json', '~/.claude/skills/control-session/session-kit.config.example.json', 'json'],
@@ -18,15 +24,15 @@ const FILES = [
   ['skills/control-session/track-board.test.mjs', '~/.claude/skills/control-session/track-board.test.mjs', 'js'],
   ['skills/control-session/find-cwd.ps1', '~/.claude/skills/control-session/find-cwd.ps1 (선택, Windows 만)', 'powershell'],
   ['skills/work-session/SKILL.md', '~/.claude/skills/work-session/SKILL.md', 'markdown'],
+  ['skills/work-session/PLAN_TRACK.md', '~/.claude/skills/work-session/PLAN_TRACK.md', 'markdown'],
+  ['skills/work-session/TEST_SESSION.md', '~/.claude/skills/work-session/TEST_SESSION.md', 'markdown'],
+  ['skills/work-session/MERGE.md', '~/.claude/skills/work-session/MERGE.md', 'markdown'],
   ['skills/work-session/PROGRESS_TEMPLATE.md', '~/.claude/skills/work-session/PROGRESS_TEMPLATE.md', 'markdown'],
   ['skills/work-session/PLAN_TEMPLATE.md', '~/.claude/skills/work-session/PLAN_TEMPLATE.md', 'markdown'],
   ['commands/pair-status.md', '~/.claude/commands/pair-status.md', 'markdown'],
   ['commands/track-board.md', '~/.claude/commands/track-board.md (선택, herdr 를 쓸 때)', 'markdown'],
-  ['snippets/CLAUDE.local.track-proposal.md', '두 원본 폴더의 CLAUDE.local.md 에 붙인다(설치 5단계)', 'markdown'],
+  ['snippets/CLAUDE.local.track-proposal.md', '원본 폴더마다 CLAUDE.local.md 에 붙인다(설치 5단계)', 'markdown'],
   ['snippets/handoff-worktree-branch.md', '이어받기 명령에 넣는다(설치 6단계, 선택)', 'markdown'],
-  ['snippets/settings.local.hooks.json', '<app>-web/.claude/settings.local.json 에 합친다(설치 7단계, 선택)', 'json'],
-  ['hooks/sibling-read-nudge.cjs', '~/.claude/hooks/sibling-read-nudge.cjs (설치 7단계, 선택 · 시험 중)', 'js'],
-  ['hooks/sibling-read-nudge.test.cjs', '~/.claude/hooks/sibling-read-nudge.test.cjs (설치 7단계, 선택 · 시험 중)', 'js'],
 ];
 
 const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8').replace(/^﻿/, '').replace(/\r\n/g, '\n');
