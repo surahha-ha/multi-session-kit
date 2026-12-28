@@ -51,46 +51,66 @@
 
 ## 절차
 
-GitLab 기준이다. GitHub 를 쓰면, 4 ~ 7 단계를 아래 「GitHub 절차」로 바꾼다.
+GitLab 기준이다. GitHub 를 쓰면, 5 ~ 8 단계를 아래 「GitHub 절차」로 바꾼다.
 
 1. `git fetch origin` 을 한다.
 2. 로컬 브랜치와 `origin/<브랜치>` 가 같은 커밋인지 확인한다.
    - 다르면, 멈추고 사용자에게 묻는다. 푸시가 끝나지 않았다.
-   - 같으면, 그 sha 를 적어 둔다. 6 단계에서 쓴다.
+   - 같으면, 그 sha 를 적어 둔다. 7 단계에서 쓴다.
 3. 위 「등급 명령」으로 조건 A · B 를 판정한다.
    - 등급 명령이 없으면, 사용자에게 묻는다.
    - `fail` 판정이 하나라도 있으면, 그 줄을 보이고 사용자에게 묻는다.
    - 둘 다 못 채우면, 결과 줄을 보이고 사용자에게 묻는다.
-4. MR 을 만든다.
+   - 물을 때, 4 단계의 진행 파일 커밋 · 푸시도 같은 물음에 넣는다.
+4. 진행 파일을 커밋하고 푸시한다. 따로 묻지 않는다.
+   - 이 레포에 바뀐 진행 파일이 없으면, 이 단계를 건너뛴다. 기획 트랙이면, 사용자에게 커밋을 부탁한다.
+   1. 커밋하기 전에 「완료 기준」의 `결과` 칸과 「종료 요약」을 채웠는지 확인한다.
+   2. 진행 파일 경로만 지정해 커밋한다. 다른 파일을 함께 넣지 않는다.
+      ```bash
+      git add -- docs/plans/<slug>.progress.md
+      git commit -m "<메시지>" -- docs/plans/<slug>.progress.md
+      git push origin <브랜치>
+      ```
+   3. 2 단계의 sha 뒤에 진행 파일만 바뀌었는지 확인한다.
+      ```bash
+      git fetch origin
+      git diff --name-only <2 단계의 sha> origin/<브랜치>
+      ```
+      - 다른 파일이 있으면, 멈추고 사용자에게 보고한다.
+   4. `origin/<브랜치>` 의 새 sha 를 적어 둔다. 7 단계에서 이 sha 를 쓴다.
+   5. 등급 명령이 있으면, 다시 실행한다. 새 커밋도 조건 A · B 로 판정한다.
+      - 3 단계에서 사용자가 승인했으면, 새 커밋에 `fail` 이 없을 때 계속한다.
+   - 왜: 병합한 뒤에 진행 파일이 남으면, 상태가 `병합됨 · 미커밋 있음` 이 된다.
+5. MR 을 만든다.
    ```bash
    GITLAB_HOST=<gitlab host> glab api -X POST "projects/<프로젝트 id>/merge_requests" \
      -f source_branch=<브랜치> -f target_branch=<기본 브랜치> -f title="<제목>" -f remove_source_branch=true
    ```
    - 설정에 `gitlab` 키가 있으면, 호스트와 프로젝트 id 는 그 값을 쓴다.
-5. 응답의 `iid` 와 `merge_status` 를 확인한다.
+6. 응답의 `iid` 와 `merge_status` 를 확인한다.
    - `merge_status` 가 `can_be_merged` 가 아니면, 멈추고 사용자에게 보고한다.
-6. 2 단계의 sha 로 병합한다.
+7. 적어 둔 sha 로 병합한다. 4 단계를 했으면, 그 새 sha 다.
    ```bash
    GITLAB_HOST=<gitlab host> glab api -X PUT "projects/<프로젝트 id>/merge_requests/<iid>/merge?sha=<sha>"
    ```
    - 왜 `sha` 인가: 확인한 뒤 누가 푸시하면, 병합이 거절된다. 보지 않은 커밋이 들어가지 않는다.
    - 오래된 GitLab 판에서 `glab mr merge` 가 거짓 권한 오류를 낸 실례가 있다. 그래서 API 를 쓴다.
-7. 응답의 `"state":"merged"` 와 `merge_commit_sha` 를 확인한다.
+8. 응답의 `"state":"merged"` 와 `merge_commit_sha` 를 확인한다.
    - `merged` 가 아니면, 멈추고 응답 원문을 사용자에게 보고한다.
    - 충돌 · 파이프라인 실패 · sha 불일치가 이 응답에서 드러난다.
-8. `git fetch origin` 뒤 기본 브랜치 포함을 확인한다.
+9. `git fetch origin` 뒤 기본 브랜치 포함을 확인한다.
    ```bash
    git merge-base --is-ancestor <merge_commit_sha> origin/<기본 브랜치>; echo $?
    ```
    - 종료코드가 0 이 아니면, 멈추고 사용자에게 보고한다.
-9. 사용자에게 보고한다.
+10. 사용자에게 보고한다.
    - 보고 항목: MR 번호(`iid`) · 병합 커밋 · `is-ancestor` 종료코드 · 충족한 조건(A · B · 사용자 승인).
 
 완료 기준: 병합했으면, 보고에 위 네 항목이 있다. 멈췄으면, 보고에 멈춘 단계와 응답 원문이 있다.
 
 ## GitHub 절차
 
-원칙은 GitLab 과 같다. 확인한 head sha 로만 병합한다. 위 「절차」의 4 ~ 7 단계를 아래로 바꾼다.
+원칙은 GitLab 과 같다. 확인한 head sha 로만 병합한다. 위 「절차」의 5 ~ 8 단계를 아래로 바꾼다.
 
 1. PR 을 만든다.
    ```bash
@@ -104,14 +124,14 @@ GitLab 기준이다. GitHub 를 쓰면, 4 ~ 7 단계를 아래 「GitHub 절차�
    ```
    - `mergeable` 이 `null` 이면, GitHub 가 아직 계산 중이다. 잠시 뒤 다시 읽는다.
    - `mergeable` 이 `false` 이면, 멈추고 사용자에게 보고한다.
-3. 「절차」 2 단계에서 적은 sha 로 병합한다.
+3. 「절차」에서 적어 둔 sha 로 병합한다. 4 단계를 했으면, 그 새 sha 다.
    ```bash
    gh api -X PUT "repos/<owner>/<repo>/pulls/<번호>/merge" -f sha=<sha>
    ```
    - `-X` 를 꼭 준다. `-f` 가 있으면 `gh api` 의 기본 메서드가 POST 가 된다.
    - `-f` 값은 요청 본문으로 간다. `sha` 는 PR head 가 이 값과 같을 때만 병합하게 한다.
 4. 응답의 `"merged": true` 와 `sha` 를 확인한다. 이 `sha` 가 병합 커밋이다.
-   - 「절차」 8 단계의 `<merge_commit_sha>` 자리에 이 `sha` 를 쓴다.
+   - 「절차」 9 단계의 `<merge_commit_sha>` 자리에 이 `sha` 를 쓴다.
    - 405 는 병합할 수 없다는 뜻이다. 409 는 PR head 가 `sha` 와 다르다는 뜻이다.
    - 오류 응답이면, 멈추고 응답 원문을 사용자에게 보고한다.
 

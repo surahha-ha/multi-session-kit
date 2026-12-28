@@ -33,7 +33,17 @@ FE 레포와 BE 레포를 함께 고치는 서비스였습니다. 처음에는 F
 
 ## 트랙은 무엇인가요?
 
-트랙은 일 하나를 담는 칸입니다. 트랙마다 워크트리 짝 하나와 진행 파일 하나가 붙습니다.
+트랙은 일 하나를 담는 칸입니다. 트랙마다 진행 파일 하나가 붙습니다. 트랙을 열 때 종류를 고르고, 종류가 끝 조건을 정합니다.
+
+| 종류 | 고르는 때 | 워크트리 | 끝 조건 |
+| - | - | - | - |
+| 코드 | 코드를 고친다 | 레포마다 하나 | 기본 브랜치에 병합했다. 모든 요구에 확인 결과가 있다 |
+| 기획 | 무엇을 만들지 정한다 | 하나 | 열린 질문이 0개다. 문서를 병합했다. 다음 트랙 목록이 있다 |
+| 협의 | 다른 사람이나 팀의 답을 기다린다 | 없음 | 답을 결정으로 적었다. 남은 질문이 0개다 |
+| 시험 | 커밋 없이 시험만 돌린다 | 브랜치 없이 하나 | 결과를 진행 파일에 적었다 |
+| 단발 | 산출물 하나를 만든다. 코드는 고치지 않는다 | 없음 | 산출물의 위치를 적었다 |
+
+가닥은 오래 이어지는 업무 줄기입니다. 설정에 가닥을 적으면 현황이 그 순서로 트랙을 묶어 보여 줍니다.
 
 워크트리는 같은 git 레포를 다른 폴더에 하나 더 꺼내 둔 것입니다(`git worktree`). 폴더마다 다른 브랜치를 쓸 수 있어서, 두 일이 서로의 파일을 건드리지 않습니다.
 
@@ -42,6 +52,8 @@ FE 레포와 BE 레포를 함께 고치는 서비스였습니다. 처음에는 F
 이 문서는 레포가 web · api 둘인 경우를 예로 씁니다. 레포가 하나거나 셋 이상이어도 같은 구조를 씁니다. 함께 다루는 레포 묶음을 「작업공간」이라고 부르고, 설정 파일에 적습니다.
 
 진행 파일은 트랙의 목표 · 완료 기준 · 태스크 표를 담은 마크다운 파일입니다. 표의 `상태` 칸을 보면 누구든 그 일이 어디까지 왔는지 압니다.
+
+완료 기준에는 사용자의 말을 그대로 남기고, 요구로 나눠 적습니다. 트랙을 닫기 전에 요구마다 확인 결과를 적습니다. 빈 결과가 있으면 닫지 않습니다.
 
 ## 하루 흐름은 어떻게 되나요?
 
@@ -57,12 +69,13 @@ FE 레포와 BE 레포를 함께 고치는 서비스였습니다. 처음에는 F
 
 1. 사용자가 FE 원본 폴더에서 관제 창을 열고 「세션 현황」이라고 말합니다.
 2. 관제 창이 현황판 스크립트를 한 번 돌리고, 손볼 행만 표로 보여 줍니다.
-3. 커밋이 남는 일이 들어오면, 관제 창이 트랙으로 열지 제안합니다. 사용자는 예 · 아니오만 답합니다.
+3. 커밋이 남는 일이 들어오면, 관제 창이 종류와 가닥을 붙여 트랙을 제안합니다. 사용자는 예 · 아니오만 답합니다.
 4. 트랙을 열면 관제 창이 작업 창을 띄우고 첫 지시 하나만 보냅니다. 그 뒤에는 사용자가 작업 창과 직접 대화합니다.
+   - 협의 · 단발 트랙은 묻지 않습니다. 진행 파일만 만들고 한 줄로 알린 뒤, 지금 창에서 이어 갑니다.
 5. 작업 세션은 워크트리 짝에서 일하고, 진행 파일에 상태와 결정을 바로 적습니다.
-6. 요구사항이 덜 정해졌으면 기획 트랙을 먼저 엽니다. 결정이 다 나면 개발 트랙을 엽니다.
+6. 요구사항이 덜 정해졌으면 기획 트랙을 먼저 엽니다. 결정이 다 나면 코드 트랙을 엽니다.
 7. 브라우저나 공유 환경 시험은 시험 세션에서 돌립니다. 커밋할 일이 없어서 브랜치 없이 엽니다.
-8. 트랙이 끝나면 관제 창이 완료 기준과 요구사항을 대조하고 트랙을 정리합니다.
+8. 트랙이 끝나면 관제 창이 요구마다 확인 결과를 대조하고 트랙을 정리합니다.
 
 ## 현황은 어떻게 보나요?
 
@@ -73,7 +86,7 @@ FE 레포와 BE 레포를 함께 고치는 서비스였습니다. 처음에는 F
 | `/pair-status` 커맨드 | 그 창의 대화 | 어느 창에서나 짝 상태와 손볼 행을 볼 때 |
 | `/track-board` 커맨드 (현황 칸) | herdr 칸 하나 | 트랙 표를 띄워 두고 주기마다 다시 볼 때 |
 
-현황 칸은 행마다 탭 이름 · 트랙 · 브랜치 · 시작 시각 · 푸시 상태 · MR · 상태(`진행` · `푸시됨` · `MR 열림` · `끝`)를 보여 줍니다. 세션의 자기 보고가 아니라 git 과 GitLab 또는 GitHub 에서 읽은 값입니다. 둘 다 설정하지 않으면 MR 칸은 `?` 로 남고, 나머지는 그대로 보입니다.
+현황 칸은 행마다 탭 이름 · 트랙 · 브랜치 · 시작 시각 · 푸시 상태 · MR · 상태를 보여 줍니다. 상태는 `시작 전` · `진행` · `푸시됨` · `MR 열림` · `병합됨` 처럼 짧은 낱말입니다. 세션의 자기 보고가 아니라 git 과 GitLab 또는 GitHub 에서 읽은 값입니다. 둘 다 설정하지 않으면 MR 칸은 `?` 로 남고, 나머지는 그대로 보입니다.
 
 ## 현황판은 무엇을 보여 주나요?
 
@@ -84,25 +97,43 @@ FE 레포와 BE 레포를 함께 고치는 서비스였습니다. 처음에는 F
 ```
 pair status | ahead/behind = vs LOCAL upstream ref (no fetch) | side = branch mod/untracked +ahead/-behind last-commit
 rows 4: ok 0, flagged 4 | worktrees web 3, api 4
+fetched: web 2026-11-30 10:00, api 2026-11-30 10:00
 (root) same=Y DIRTY:web
   web: develop 0/1 +0/-0 2026-11-30
   api: develop 0/0 +0/-0 2026-11-30
+== 주문
 cart same=N MISMATCH,UNPUSHED
+  track: 코드 · 주문
   web: feat/cart 0/0 +2/-0 2026-11-30
+    state: 진행 | stage 미포함
+    progress: cart.progress.md done 1/3, doing 1, blocked 0, waiting 1, decide 0
   api: feat/cart-api 0/0 no-up 2026-11-30
-login same=Y DIRTY:web,UNPUSHED:web
-  web: feat/login 3/0 +1/-0 2026-11-30
-    progress: login.progress.md done 2/4, doing 1, blocked 0, waiting 1, decide 0
-  api: feat/login 0/0 +0/-0 2026-11-30
+    state: 시작 전
 plan-search same=- DIRTY:api,UNPUSHED:api,BLOCKED:api,DECIDE:api
+  track: 기획 · 주문
   web: -
   api: docs/plan-search 0/2 no-up 2026-11-30
+    state: 진행 | stage 미포함
     progress: search.progress.md done 1/2, doing 0, blocked 1, waiting 0, decide 1
+order-fields (워크트리 없음)
+  track: 협의 · 주문 | 상대 디자인 팀 | 기한 2026-12-05
+    progress: order-fields.progress.md done 1/2, doing 1, blocked 0, waiting 0, decide 0
+== 가닥 없음
+login same=Y DIRTY:web,UNPUSHED:web
+  track: 코드 · 가닥 없음
+  web: feat/login 3/0 +1/-0 2026-11-30
+    state: 진행 | stage 미포함
+    progress: login.progress.md done 2/4, doing 1, blocked 0, waiting 1, decide 0
+  api: feat/login 0/0 +0/-0 2026-11-30
+    state: 병합됨 · 정리 필요 | stage 포함
+남은 브랜치 web: feat/coupon
 ```
+
+`==` 줄은 가닥입니다. `state:` 줄은 git 에서 읽은 상태입니다. `login` 의 api 쪽은 병합이 끝나서 「정리 필요」가 붙었습니다. `order-fields` 는 워크트리가 없는 협의 트랙입니다.
 
 `cart` 줄은 짝의 브랜치 이름이 달라서 `MISMATCH` 가 붙었습니다. `plan-search` 줄은 사용자 답을 기다리는 결정이 있어서 `DECIDE` 가 붙었고, 통합 세션은 이 트랙을 맨 먼저 보고합니다.
 
-플래그의 전체 뜻은 [control-session 스킬](skills/control-session/SKILL.md) 「플래그 코드」 표에 있습니다.
+플래그의 전체 뜻은 [control-session 스킬](skills/control-session/SKILL.md) 「플래그 코드」 표에 있습니다. 상태의 뜻은 그 문서의 「상태 줄」 표에 있습니다.
 
 ## 바꾸기 전과 후
 
@@ -112,8 +143,8 @@ plan-search same=- DIRTY:api,UNPUSHED:api,BLOCKED:api,DECIDE:api
 | 공유 메모리 | 여러 창이 아무 줄이나 고친다 | 각 창이 자기 토픽 파일과 자기 줄만 고친다 |
 | 관제 창 | 상설 창 하나가 모든 지시를 받는다 | 필요할 때 연다. 작업 창에 지시를 중계하지 않는다 |
 | 시험 | 메인 창에서 브라우저 시험을 돌린다 | 시험 세션이 detached 워크트리에서 돌린다 |
-| 일의 경계 | 한 폴더에 여러 일이 섞인다 | 트랙마다 워크트리 짝 |
-| 진행 상태 | 대화 기록 안에 있다 | 진행 파일 표에 있다 |
+| 일의 경계 | 한 폴더에 여러 일이 섞인다 | 코드를 고치는 트랙마다 워크트리 짝 |
+| 진행 상태 | 대화 기록 안에 있다 | 태스크는 진행 파일 표에 있다. 푸시와 병합은 git 에서 읽는다 |
 | 결정 대기 | 대화 속에 묻힌다 | `DECIDE` 플래그로 맨 위에 보인다 |
 | 코드 본문 읽기 | 메인 창이 직접 읽는다 | 통합 세션은 서브에이전트에 맡긴다 |
 
@@ -122,7 +153,7 @@ plan-search same=- DIRTY:api,UNPUSHED:api,BLOCKED:api,DECIDE:api
 1. 전제를 확인한다: Claude Code · git · Node.js. 선택: herdr · glab · graft.
 2. 작업공간 이름 · 폴더와 레포 이름을 정한다.
 3. 스킬 두 개를 `~/.claude/skills/` 에, 커맨드 두 개를 `~/.claude/commands/` 에 복사한다.
-4. `~/.claude/session-kit/config.json` 의 `workspaces` 에 폴더와 레포를 적는다. MR 칸을 쓰면 `gitlab` 이나 `github` 중 하나를 적는다.
+4. `~/.claude/session-kit/config.json` 의 `workspaces` 에 폴더 · 레포 · 가닥을 적는다. MR 칸을 쓰면 `gitlab` 이나 `github` 중 하나를 적는다.
 5. 원본 폴더마다 `CLAUDE.local.md` 에 트랙 제안 절을 넣는다.
 6. (선택) 이어받기 명령 분기 · graft 대책을 넣는다.
 7. FE 원본 폴더에서 「세션 현황」이라고 말해 확인한다.
@@ -151,12 +182,14 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 | `SESSION-KIT.md` | 단일 파일판. `scripts/build-bundle.mjs` 가 만든다 |
 | `docs/design-v2.md` | v2 설계: 결정 · 순서 · 하지 않는 것 |
 | `skills/control-session/SKILL.md` | 관제 창(통합 세션) 절차 · 닫기 전 기록 · 공유 메모리 쓰기 규칙 |
-| `skills/control-session/TRACK_OPEN.md` | 트랙 · 기획 트랙 · 시험 세션을 여는 절차 |
-| `skills/control-session/TRACK_CLOSE.md` | 인수 검증과 트랙 정리 절차 |
+| `skills/control-session/TRACK_OPEN.md` | 종류마다 트랙을 여는 절차 |
+| `skills/control-session/TRACK_CLOSE.md` | 종류마다 닫는 조건 · 인수 검증 · 트랙 정리 절차 |
 | `skills/control-session/TRACK_BOARD.md` | 현황 칸을 띄우고 읽는 방법 |
 | `skills/control-session/settings.mjs` | 설정 파일을 읽고 검사한다 |
 | `skills/control-session/settings.test.mjs` | 설정 테스트 |
 | `skills/control-session/paths.mjs` | 스크립트들이 함께 쓰는 경로 함수 |
+| `skills/control-session/track-state.mjs` | 트랙의 종류 · 가닥 · 상태를 정한다. 현황판과 현황 칸이 함께 쓴다 |
+| `skills/control-session/track-state.test.mjs` | 종류 · 가닥 · 상태 테스트 |
 | `skills/control-session/pair-status.mjs` | 현황판 스크립트 |
 | `skills/control-session/pair-status.test.mjs` | 현황판 테스트 |
 | `skills/control-session/track-board.mjs` | 현황 칸 스크립트 |
@@ -177,6 +210,22 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 | `scripts/leak-check.mjs` | 회사 정보가 든 커밋과 푸시를 막는 유출 검사 |
 | `scripts/leak-check*.test.mjs` · `scripts/leak-check.testkit.mjs` | 유출 검사 테스트와 그 도우미 |
 | `.githooks/` | 유출 검사를 부르는 git 훅. 이 저장소에 커밋할 때만 켠다 |
+
+## 스킬 파일을 고칠 때
+
+스크립트를 고치면, 같은 이름의 `*.test.mjs` 를 `node --test <경로>` 로 돌립니다. 아래 자리도 함께 고칩니다.
+
+| 스크립트 | 하는 일 | 함께 고칠 자리 |
+| - | - | - |
+| `pair-status.mjs` | 현황 출력 | `SKILL.md` 「progress 줄」 · 「플래그 코드」, `TRACK_BOARD.md` 「pair-status 출력의 세부」 |
+| `track-state.mjs` | 상태 판정. 현황 칸도 쓴다 | `SKILL.md` 「상태 줄」, `TRACK_BOARD.md` 「상태」, `TRACK_CLOSE.md` 「병합 확인」 |
+| `track-board.mjs` | 현황 칸 | `TRACK_BOARD.md` |
+| `settings.mjs` | 설정 읽기와 작업공간 고르기 | `INSTALL.md` 「4. 설정 파일을 만든다」. 세션이 읽는 키이면, `SKILL.md` 「세션이 읽는 키」 |
+| `paths.mjs` | 실경로 비교. 정션 경로로 실행해도 돌게 한다 | 없음 |
+
+- 표의 `SKILL.md` 는 `skills/control-session/SKILL.md` 입니다.
+- `find-cwd.ps1` 은 ASCII 로만 씁니다.
+- `SKILL.md` 의 「열 때 꼭 지킬 줄」이나 「닫을 때 꼭 지킬 줄」을 고치면, 딸린 파일의 같은 단계도 고칩니다.
 
 ## 포함하지 않은 것
 
@@ -201,6 +250,6 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 - 현황 칸 `--open` 은 Windows 에서만 검증했다.
 - 현황 칸 MR 원천은 GitLab 또는 GitHub 다. GitHub 는 공개 레포 인증 없는 읽기만 실제로 돌려 봤다.
 - v2 로 바꾸는 중이다. 설계와 순서는 [docs/design-v2.md](docs/design-v2.md) 에 있다.
-  - 반영했다: 새 설정 꼴 · 레포 수 0개부터 여러 개까지 · 스킬 문서 나눔 · 유출 검사.
-  - 아직 없다: 가닥 · 결정 기록 스크립트 · 「내 차례」 · 알림 훅 · 플러그인.
+  - 반영했다: 새 설정 꼴 · 레포 수 0개부터 여러 개까지 · 스킬 문서 나눔 · 유출 검사 · 트랙 종류 · 가닥 · git 에서 읽는 상태 · 요구 대조.
+  - 아직 없다: 결정 기록 스크립트 · 「내 차례」 · 알림 훅 · 플러그인.
 - 숫자(git 명령 약 22회 · 새 세션 약 88k 토큰)는 원래 환경의 실측값이다. 환경마다 다르다.

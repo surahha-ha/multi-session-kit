@@ -55,6 +55,8 @@
 | `skills/control-session/settings.mjs` | `~/.claude/skills/control-session/settings.mjs` | 예 |
 | `skills/control-session/settings.test.mjs` | `~/.claude/skills/control-session/settings.test.mjs` | 예 |
 | `skills/control-session/paths.mjs` | `~/.claude/skills/control-session/paths.mjs` | 예 |
+| `skills/control-session/track-state.mjs` | `~/.claude/skills/control-session/track-state.mjs` | 예 |
+| `skills/control-session/track-state.test.mjs` | `~/.claude/skills/control-session/track-state.test.mjs` | 예 |
 | `skills/control-session/pair-status.mjs` | `~/.claude/skills/control-session/pair-status.mjs` | 예 |
 | `skills/control-session/pair-status.test.mjs` | `~/.claude/skills/control-session/pair-status.test.mjs` | 예 |
 | `skills/control-session/session-kit.config.example.json` | `~/.claude/skills/control-session/session-kit.config.example.json` | 예 |
@@ -80,7 +82,7 @@
 
 v1 을 쓰고 있었으면, 아래 「옛 설정에서 옮긴다」를 함께 본다.
 
-1. `~/.claude/session-kit/config.json` 을 만든다. 폴더가 없으면, 먼저 만든다.
+1. `~/.claude/session-kit/config.json` 을 만든다. 폴더가 없으면, 먼저 만든다. 스킬 폴더에는 두지 않는다.
    - 파일이 이미 있으면, `workspaces` 에 항목 하나를 더한다. 다른 항목은 고치지 않는다.
 2. 1단계 값으로 아래 꼴을 채운다.
    ```json
@@ -92,25 +94,34 @@ v1 을 쓰고 있었으면, 아래 「옛 설정에서 옮긴다」를 함께 �
            { "name": "<app>-web", "side": "web" },
            { "name": "<app>-api", "side": "api" }
          ],
-         "baseBranch": "develop"
+         "baseBranch": "develop",
+         "streams": [{ "id": "orders", "title": "주문" }]
        }
      }
    }
    ```
+   - `root` 는 레포들이 있는 폴더의 절대 경로다. 스크립트는 지금 폴더를 담은 `root` 의 작업공간을 고른다.
+     - `root` 가 겹치면, 가장 안쪽을 고른다.
    - `repos` 에는 레포마다 항목 하나를 적는다. 첫 항목은 관제 창을 여는 레포다.
    - 레포가 없는 작업공간은 `repos` 에 `[]` 를 적는다.
-   - `side` 는 출력에 쓰는 짧은 이름이다. 글자로 시작하고, 항목끼리 겹치지 않아야 한다.
+   - `side` 는 출력에 쓰는 짧은 이름이다. 글자로 시작한다. 글자 · 숫자 · `-` · `_` 만 쓴다.
+   - `name` 과 `side` 는 항목끼리 겹치지 않아야 한다.
    - `baseBranch` 는 작업 브랜치가 병합되는 브랜치다. 없으면 `develop` 이다.
+   - `streams` 에는 가닥을 적는다. 사용자에게 오래 이어지는 업무 줄기가 무엇인지 묻는다.
+     - 가닥은 트랙을 묶는 이름이다. 적은 순서가 우선순위다. 현황이 이 순서로 묶어 보인다.
+     - `id` 는 진행 파일에 적는 짧은 이름이다. 빈칸 · 괄호 · 백틱 · `|` 를 쓰지 않는다. `title` 은 화면에 보이는 이름이다.
+     - 가닥을 나누지 않으면, `streams` 를 뺀다.
 3. 필요한 선택 키를 같은 작업공간 항목 안에 더한다.
 
    | 키 | 언제 적나 | 읽는 쪽 |
    | - | - | - |
+   | `deployBranches` | 상태 줄에서 배포 브랜치에 들어갔는지 본다 | 현황 스크립트 |
    | `gitlab` | GitLab 의 MR 을 현황 칸에서 본다 | `track-board.mjs` |
    | `github` | GitHub 의 PR 을 현황 칸에서 본다 | `track-board.mjs` |
    | `homeRepo` | 진행 파일을 `repos` 의 첫 레포가 아닌 레포에 둔다 | 세션(Claude) |
-   | `deployBranches` | 배포 브랜치 이름을 정해 둔다 | 세션(Claude) |
    | `riskCommand` | 병합 전에 커밋 위험도를 판정하는 명령이 있다 | 세션(Claude) |
 
+   - `deployBranches` 는 브랜치 이름 목록이다. 예: `["stage", "production"]`.
    - 세션이 읽는 키의 쓰임은 [control-session](skills/control-session/SKILL.md) 「세션이 읽는 키」 절이다.
    - GitLab 을 쓰면, 사용자에게 GitLab 호스트와 레포마다의 프로젝트 id 를 묻는다. `projects` 의 키는 `side` 값이다.
      ```json
@@ -134,9 +145,11 @@ v1 을 쓰고 있었으면, 아래 「옛 설정에서 옮긴다」를 함께 �
    - 종료코드 0 이고 첫 줄이 `pair status` 로 시작하면, 통과다.
    - `repos` 가 `[]` 이면, `레포 없음` 줄과 종료코드 0 이 통과다.
    - 종료코드 1 이면, `ERROR:` 줄을 읽고 경로와 이름을 고친다.
+     - 첫 줄이 `pair status` 로 시작하면, `ERROR:` 줄의 쪽만 실패했다. 그 레포의 폴더 이름을 확인한다.
+     - 첫 줄이 `ERROR:` 이면, 설정이 틀렸거나 지금 폴더가 작업공간 밖이다.
 6. 테스트를 1회 실행한다.
    ```
-   node --test ~/.claude/skills/control-session/pair-status.test.mjs ~/.claude/skills/control-session/track-board.test.mjs ~/.claude/skills/control-session/settings.test.mjs
+   node --test ~/.claude/skills/control-session/pair-status.test.mjs ~/.claude/skills/control-session/track-board.test.mjs ~/.claude/skills/control-session/settings.test.mjs ~/.claude/skills/control-session/track-state.test.mjs
    ```
    - 종료코드 0 이고 `fail 0` 이면, 통과다.
    - 출력을 파이프로 넘기지 않는다. 종료코드가 가려진다.
@@ -150,6 +163,7 @@ v1 을 쓰고 있었으면, 아래 「옛 설정에서 옮긴다」를 함께 �
    - `github` 키를 넣었는데 머리 줄에 `FAILED` 가 있으면, `<owner>/<repo>` 철자를 확인한다. 비공개 레포이면 `GITHUB_TOKEN` 을 확인한다.
 
 - 설정 파일을 다른 자리에 두려면, 환경 변수 `SESSION_KIT_CONFIG` 에 그 경로를 준다.
+  - 워크트리 없는 트랙의 진행 파일은 설정 파일 옆 `<작업공간>/tracks/` 에 있다. 그 폴더도 함께 옮긴다.
 
 ### 옛 설정에서 옮긴다
 
@@ -200,13 +214,36 @@ v1 을 쓰던 환경에서만 한다. 스크립트는 옛 꼴을 읽지 않는�
 graft 를 쓰지 않으면, 이 단계를 건너뛴다.
 
 1. 원본 레포마다 `.git/info/exclude` 를 연다.
-2. 아래 두 줄이 없으면 더한다.
+2. 아래 세 줄이 없으면 더한다.
    ```
    /.mcp.json
    /.claude/skills/graft/
+   /.ignore
    ```
 - 이 파일은 모든 워크트리가 함께 쓴다. 레포마다 한 번만 한다.
 - 워크트리마다 하는 stamp 복사와 그래프 만들기는 [TRACK_OPEN.md](skills/control-session/TRACK_OPEN.md) 「트랙 개설」 6 단계가 한다.
+
+### (선택) 교정 기록 파일을 만든다
+
+교정 기록은 사용자가 Claude 의 「확인 없이 넘김」을 바로잡은 일을 모은 파일이다.
+쓰지 않으면, 이 절을 건너뛴다. 파일이 없으면, 세션은 이 기록을 하지 않는다.
+
+1. `~/.claude/corrections-log.md` 를 아래 내용으로 만든다. 파일이 이미 있으면, 덮어쓰지 않는다.
+   ```markdown
+   # 교정 기록
+
+   - 사건마다 표 끝에 한 줄을 덧붙인다. 칸 순서는 표를 따른다.
+   - 날짜 · 레포/브랜치 · 근거 칸은 꼭 채운다.
+   - 재료는 이번 창에서 사용자가 바로잡은 발화뿐이다. 추정으로 채우지 않는다.
+   - 「근거」 칸에는 사용자 발화의 첫 구절이나 커밋 sha 를 쓴다.
+   - 같은 「날짜 · 레포/브랜치 · 근거」 줄이 있으면, 덧붙이지 않는다.
+   - Edit 도구로만 덧붙인다. Edit 이 실패하면, 파일을 다시 읽고 자기 줄만 다시 덧붙인다.
+   - 덧붙인 뒤 그 줄을 1회 다시 읽는다. 깨진 음절과 오타가 없는지 본다.
+
+   | 날짜 | 레포/브랜치 | 무엇을 바로잡았나 | 근거 |
+   | - | - | - | - |
+   ```
+2. 사용자는 이 파일을 가끔 훑는다. 같은 꼴이 반복되면, 막을 수단을 만든다.
 
 ## 8. 동작을 확인한다
 
@@ -225,6 +262,7 @@ graft 를 쓰지 않으면, 이 단계를 건너뛴다.
    - 현황 칸이 떠 있으면, 먼저 그 칸에서 Ctrl+C 로 끈다.
    - 설정 파일에 다른 작업공간이 있으면, 이번에 더한 항목만 지운다.
    - `~/.claude/session-kit/denylist.txt` 는 지우지 않는다. 아래 유출 검사가 쓴다.
+   - `~/.claude/session-kit/<작업공간>/tracks/` 는 지우지 않는다. 협의 · 단발 트랙의 진행 파일이 있다.
 2. 2단계 백업이 있으면, 원래 자리로 복사한다.
 3. 원본 폴더마다 `CLAUDE.local.md` 에서 `## 트랙 제안` 절을 지운다.
 4. 6단계를 했으면, 이어받기 명령에서 「워크트리 분기」 절을 지운다.
