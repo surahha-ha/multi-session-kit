@@ -1,0 +1,2 @@
+# 훅이 CRLF 로 체크아웃되면 sh 가 실행하지 못한다.
+.githooks/* text eol=lf

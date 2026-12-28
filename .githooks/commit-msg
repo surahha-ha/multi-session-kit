@@ -1,0 +1,7 @@
+#!/bin/sh
+# 커밋 메시지에 회사 정보가 있으면 커밋을 막는다. 켜기: git config core.hooksPath .githooks
+if ! command -v node >/dev/null 2>&1; then
+  echo "[유출 검사] node 를 찾지 못해 막는다." >&2
+  exit 1
+fi
+exec node scripts/leak-check.mjs --message "$1"

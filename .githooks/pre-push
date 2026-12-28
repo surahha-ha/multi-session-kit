@@ -1,0 +1,7 @@
+#!/bin/sh
+# 원격에 아직 없는 커밋에 회사 정보가 있으면 푸시를 막는다. pre-commit 을 건너뛴 커밋도 여기서 걸린다.
+if ! command -v node >/dev/null 2>&1; then
+  echo "[유출 검사] node 를 찾지 못해 막는다." >&2
+  exit 1
+fi
+exec node scripts/leak-check.mjs --push "$1"
