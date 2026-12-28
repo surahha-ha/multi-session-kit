@@ -1,20 +1,24 @@
 #!/usr/bin/env node
-// 작업공간 레포들의 워크트리 현황. git 은 읽기만 하고 fetch 하지 않는다. 레포가 있으면 출력은 ASCII 다.
+// 작업공간의 트랙 현황. git 은 읽기만 하고 fetch 하지 않는다. 종류 · 가닥 · 상태의 규칙은 track-state.mjs 에 있다.
+// 레포 하나가 실패해도 나머지를 보인다. 실패한 레포는 끝에 `ERROR:` 줄로 적고 종료코드 1 로 끝난다.
 // Pure functions (parse, pair, flags, format) are exported; git calls and file reads live in the outer layer only.
 //
 // 사용: pair-status.mjs [--workspace <이름>]. 이름이 없으면 지금 폴더로 고른다. 설정 꼴은 settings.mjs 머리 주석에 있다.
-import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { isDirectRun } from './paths.mjs';
-import { loadWorkspace, noRepoLine, repoPaths, takeWorkspaceArg } from './settings.mjs';
+import { baseBranchOf, loadWorkspace, noRepoLine, repoPaths, takeWorkspaceArg, tracksDir } from './settings.mjs';
+import {
+  arrangeTracks, factsOf, fetchedText, git, isDirty, KIND_BY_PREFIX, leftoverBranches, parseMeta, readRefs, readRepoState,
+  rowTrack, soloTrack, stateLine, tableCells, trackText,
+} from './track-state.mjs';
 
 // Fixed flag order in output. Row-level codes first, then side-level codes.
 export const FLAG_ORDER = ['MISMATCH', 'UNPAIRED', 'MISSING', 'DETACHED', 'DIRTY', 'UNPUSHED', 'BEHIND', 'BLOCKED', 'DECIDE'];
 
 // Folder suffix prefixes of single-repo tracks (planning track, test session): one repo only, so no UNPAIRED.
-export const SINGLE_REPO_PREFIXES = ['plan-', 'test-'];
+export const SINGLE_REPO_PREFIXES = Object.keys(KIND_BY_PREFIX);
 
 /** True when the suffix names a single-repo track (`plan-<topic>` or `test-<topic>`). */
 export function isSingleRepoTrack(suffix) {
@@ -28,12 +32,6 @@ export function isPendingDecision(taskCell, statusKey) {
 
 // Task status words of the progress file (PROGRESS_TEMPLATE.md) -> count key.
 export const PROGRESS_STATUS = { '완료': 'done', '진행': 'doing', '막힘': 'blocked', '대기': 'waiting' };
-
-/** Markdown table row -> trimmed cells. `\|` inside a cell is text, not a column break. */
-function tableCells(line) {
-  return line.trim().replace(/\\\|/g, '\u0000').replace(/^\|/, '').replace(/\|$/, '')
-    .split('|').map((c) => c.replace(/\u0000/g, '|').trim());
-}
 
 /**
  * First table under `## 태스크` -> { done, doing, blocked, waiting, decide, total }.
@@ -163,7 +161,7 @@ export function sideFlags(side) {
   if (isMissing(side)) return ['MISSING'];
   const flags = [];
   if (side.detached) flags.push('DETACHED');
-  if (side.modified + side.untracked > 0) flags.push('DIRTY');
+  if (isDirty(side)) flags.push('DIRTY');
   if (!side.detached) {
     if (side.ahead === null || side.ahead > 0) flags.push('UNPUSHED');
     if (side.behind > 0) flags.push('BEHIND');
@@ -182,14 +180,14 @@ export function sameBranch(row) {
 
 /**
  * 행 플래그. 모든 쪽에 있으면 CODE, 일부에만 있으면 CODE:<쪽>(여럿이면 CODE:<쪽>+<쪽>).
- * UNPAIRED 는 레포가 둘 이상인데 한 쪽에만 있을 때다. `plan-` · `test-` 행에는 붙이지 않는다.
+ * UNPAIRED 는 레포가 둘 이상인데 한 쪽에만 있을 때다. `plan-` · `test-` 행과, 읽지 못한 레포가 있을 때(row.unread)는 붙이지 않는다.
  */
 export function rowFlags(row) {
   const names = Object.keys(row.sides);
   const present = names.filter((n) => row.sides[n]);
   const found = new Map();
   if (sameBranch(row) === 'N') found.set('MISMATCH', 'MISMATCH');
-  if (names.length > 1 && present.length === 1 && !isSingleRepoTrack(row.suffix)) found.set('UNPAIRED', `UNPAIRED:${present[0]}`);
+  if (names.length > 1 && present.length === 1 && !row.unread && !isSingleRepoTrack(row.suffix)) found.set('UNPAIRED', `UNPAIRED:${present[0]}`);
   const flags = new Map(names.map((n) => [n, sideFlags(row.sides[n])]));
   for (const code of FLAG_ORDER) {
     const on = names.filter((n) => flags.get(n).includes(code));
@@ -213,41 +211,53 @@ export function formatSide(side) {
   return `${name} ${side.modified}/${side.untracked} ${upstreamText(side)} ${side.date || '?'}`;
 }
 
-/** counts = { <쪽>: 워크트리 수 }. */
-export function formatReport(rows, counts) {
-  const flagged = rows.filter((r) => rowFlags(r)[0] !== 'OK').length;
-  const lines = [
-    'pair status | ahead/behind = vs LOCAL upstream ref (no fetch) | side = branch mod/untracked +ahead/-behind last-commit',
-    `rows ${rows.length}: ok ${rows.length - flagged}, flagged ${flagged} | worktrees ${Object.entries(counts).map(([side, n]) => `${side} ${n}`).join(', ')}`,
-  ];
-  for (const r of rows) {
-    lines.push(`${r.suffix === '' ? '(root)' : r.suffix} same=${sameBranch(r)} ${rowFlags(r).join(',')}`);
-    for (const [sideName, side] of Object.entries(r.sides)) {
-      lines.push(`  ${sideName}: ${formatSide(side)}`);
-      for (const p of (side && side.progress) || []) lines.push(`    ${formatProgress(p)}`);
-    }
+/** 행 하나의 줄. 원본 폴더는 트랙이 아니라 `track` 과 `state` 를 적지 않는다. */
+function rowLines(row, streams) {
+  const isTrack = row.suffix !== '';
+  const lines = [`${isTrack ? row.suffix : '(root)'} same=${sameBranch(row)} ${rowFlags(row).join(',')}`];
+  if (isTrack) lines.push(`  track: ${trackText(row.track, streams)}`);
+  for (const [sideName, side] of Object.entries(row.sides)) {
+    lines.push(`  ${sideName}: ${formatSide(side)}`);
+    if (isTrack && side && !isMissing(side)) lines.push(`    state: ${stateLine(side, side.facts)}`);
+    for (const p of (side && side.progress) || []) lines.push(`    ${formatProgress(p)}`);
   }
-  return lines.join('\n');
+  return lines;
+}
+
+const soloLines = (solo, streams) => [`${solo.name} (워크트리 없음)`, `  track: ${trackText(solo.track, streams)}`, `    ${formatProgress(solo)}`];
+
+/** collectRows 의 errors -> 줄. */
+export const errorLines = (errors) => errors.map(({ name, message }) => `ERROR: ${name}: ${message}`);
+
+/** collectRows 의 결과 -> 출력. 설정에 가닥이 있으면 원본 폴더 행 다음에 가닥 순서로 묶는다. */
+export function formatReport({ rows, counts, states, leftovers, solos, errors }, workspace) {
+  const lines = [];
+  if (workspace.repos.length === 0) lines.push(noRepoLine(workspace));
+  else {
+    const flagged = rows.filter((r) => rowFlags(r)[0] !== 'OK').length;
+    lines.push(
+      'pair status | ahead/behind = vs LOCAL upstream ref (no fetch) | side = branch mod/untracked +ahead/-behind last-commit',
+      `rows ${rows.length}: ok ${rows.length - flagged}, flagged ${flagged} | worktrees ${Object.entries(counts).map(([side, n]) => `${side} ${n}`).join(', ')}`,
+      `fetched: ${Object.entries(states).map(([side, state]) => `${side} ${fetchedText(state)}`).join(', ')}`,
+    );
+  }
+  const { streams } = workspace;
+  const { roots, groups } = arrangeTracks(rows, solos, streams);
+  for (const r of roots) lines.push(...rowLines(r, streams));
+  for (const { title, items } of groups) {
+    if (title !== null) lines.push(`== ${title}`);
+    for (const item of items) lines.push(...(item.sides ? rowLines(item, streams) : soloLines(item, streams)));
+  }
+  for (const [side, names] of Object.entries(leftovers)) {
+    if (names.length > 0) lines.push(`남은 브랜치 ${side}: ${names.join(', ')}`);
+  }
+  return [...lines, ...errorLines(errors)].join('\n');
 }
 
 // ---- thin git layer ----
 
-export function git(cwd, args) {
-  return new Promise((resolve, reject) => {
-    execFile('git', ['-C', cwd, ...args], {
-      windowsHide: true,
-      maxBuffer: 16 * 1024 * 1024,
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
-    }, (err, stdout, stderr) => {
-      if (err) reject(new Error(`git -C ${cwd} ${args.join(' ')}: ${(stderr || err.message).trim().split(/\r?\n/)[0]}`));
-      else resolve(stdout);
-    });
-  });
-}
-
-/** `<worktree>/docs/plans/*.progress.md` from the file system (not git), sorted by name. */
-async function readProgress(wtPath) {
-  const dir = path.join(wtPath, 'docs', 'plans');
+/** `<dir>/*.progress.md` from the file system (not git), sorted by name. */
+async function readProgress(dir) {
   let names;
   try {
     names = await readdir(dir);
@@ -256,33 +266,65 @@ async function readProgress(wtPath) {
     throw err;
   }
   const files = names.filter((n) => n.endsWith('.progress.md')).sort();
-  return Promise.all(files.map(async (file) => ({
-    file,
-    counts: parseProgressTable(await readFile(path.join(dir, file), 'utf8')),
-  })));
+  return Promise.all(files.map(async (file) => {
+    const text = await readFile(path.join(dir, file), 'utf8');
+    return { file, counts: parseProgressTable(text), meta: parseMeta(text) };
+  }));
 }
 
-async function enrich(wt) {
+/** heads: 브랜치 끝의 커밋 날짜를 담은 Map. 브랜치마다 git log 를 부르지 않게 한다. */
+async function enrich(wt, heads) {
   const exists = existsSync(wt.path);
   const side = { ...wt, exists, modified: 0, untracked: 0, upstream: null, ahead: null, behind: null, date: null, progress: [] };
   if (isMissing(side)) return side;
+  const known = heads.get(wt.branch)?.date;
   const [status, date, progress] = await Promise.all([
-    git(wt.path, ['status', '--porcelain=v2', '--branch']),
-    git(wt.path, ['log', '-1', '--format=%cs']),
-    readProgress(wt.path),
+    git(wt.path, ['status', '--porcelain=v2', '--branch', '--untracked-files=normal']), // 새 파일을 숨기는 설정이 있어도 센다
+    known ?? git(wt.path, ['log', '-1', '--format=%cs']),
+    readProgress(path.join(wt.path, 'docs', 'plans')),
   ]);
   return { ...side, ...parseStatusV2(status), date: date.trim(), progress };
 }
 
-/** 작업공간 모든 레포의 워크트리를 읽어 묶는다 -> { rows, counts: { <쪽>: 워크트리 수 } }. */
+/** 레포 하나 -> { list: 워크트리(facts 포함), state: 읽지 못하면 null, error: 상태를 읽지 못한 까닭 }. */
+async function collectRepo(repo, trunks) {
+  let error = null;
+  const keep = (err) => { error = err; return null; };
+  const [porcelain, refs] = await Promise.all([git(repo, ['worktree', 'list', '--porcelain']), readRefs(repo).catch(keep)]);
+  const [list, state] = await Promise.all([
+    Promise.all(parseWorktreePorcelain(porcelain).map((wt) => enrich(wt, refs ? refs.heads : new Map()))),
+    refs && readRepoState(repo, refs, trunks).catch(keep),
+  ]);
+  return { list: list.map((side) => ({ ...side, facts: factsOf(state, side.branch) })), state, error };
+}
+
+/**
+ * 작업공간의 모든 트랙. 레포 하나가 실패해도 나머지를 읽는다.
+ * -> {
+ *   rows, counts: { <쪽>: 워크트리 수 }   읽지 못한 레포는 뺀다
+ *   states: { <쪽>: 레포 상태 | null }, leftovers: { <쪽>: 남은 브랜치 이름 }
+ *   solos: [{ name, file, counts, track }]   워크트리가 없는 트랙
+ *   errors: [{ name, message }]
+ * }
+ */
 export async function collectRows(workspace) {
-  const entries = await Promise.all(Object.entries(repoPaths(workspace)).map(async ([side, repo]) => {
-    const list = parseWorktreePorcelain(await git(repo, ['worktree', 'list', '--porcelain']));
-    return [side, await Promise.all(list.map(enrich))];
-  }));
+  const trunks = { base: baseBranchOf(workspace), deploys: workspace.deployBranches ?? [] };
+  const errors = [];
+  const [entries, solos] = await Promise.all([
+    Promise.all(Object.entries(repoPaths(workspace)).map(async ([side, repo]) => (
+      [side, await collectRepo(repo, trunks).catch((error) => ({ list: null, state: null, error }))]))),
+    readProgress(tracksDir(workspace.name)).catch((err) => { errors.push({ name: 'tracks', message: err.message }); return []; }),
+  ]);
+  const read = entries.filter(([, r]) => r.list);
+  const unread = read.length < entries.length;
+  errors.unshift(...entries.filter(([, r]) => r.error).map(([name, r]) => ({ name, message: r.error.message })));
   return {
-    rows: pairWorktrees(Object.fromEntries(entries)),
-    counts: Object.fromEntries(entries.map(([side, list]) => [side, list.length])),
+    rows: pairWorktrees(Object.fromEntries(read.map(([side, r]) => [side, r.list]))).map((row) => ({ ...row, unread, track: rowTrack(row) })),
+    counts: Object.fromEntries(read.map(([side, r]) => [side, r.list.length])),
+    states: Object.fromEntries(entries.map(([side, r]) => [side, r.state])),
+    leftovers: Object.fromEntries(entries.map(([side, r]) => [side, r.state ? leftoverBranches(r.state, r.list) : []])),
+    solos: solos.map(({ file, counts, meta }) => ({ name: file.replace(/\.progress\.md$/, ''), file, counts, track: soloTrack(meta) })),
+    errors,
   };
 }
 
@@ -290,16 +332,13 @@ async function main() {
   const { name, rest } = takeWorkspaceArg(process.argv.slice(2));
   if (rest.length > 0) throw new Error(`usage: pair-status.mjs [--workspace <name>] (got: ${rest.join(' ')})`);
   const workspace = loadWorkspace(name);
-  if (workspace.repos.length === 0) {
-    console.log(noRepoLine(workspace));
-    return;
-  }
-  const { rows, counts } = await collectRows(workspace);
-  console.log(formatReport(rows, counts));
+  const data = await collectRows(workspace);
+  console.log(formatReport(data, workspace));
+  return data.errors.length > 0 ? 1 : 0;
 }
 
 if (isDirectRun(import.meta.url)) {
-  main().then(() => process.exit(0), (err) => {
+  main().then((code) => process.exit(code), (err) => {
     console.log(`ERROR: ${err.message}`);
     process.exit(1);
   });

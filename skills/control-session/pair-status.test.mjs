@@ -375,8 +375,8 @@ const SCRIPT = fileURLToPath(new URL('./pair-status.mjs', import.meta.url));
 const gitIn = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args],
   { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
 
-/** sides = { <쪽>: <레포 폴더 이름> }. root 아래에 레포를 만들고 작업공간 shop 의 설정 파일을 쓴다 -> 실행 env. */
-function makeWorkspace(root, sides) {
+/** sides = { <쪽>: <레포 폴더 이름> }. root 아래에 레포를 만들고 작업공간 shop 의 설정 파일을 쓴다 -> 실행 env. keys 는 더할 설정 키다. */
+function makeWorkspace(root, sides, keys = {}) {
   for (const name of Object.values(sides)) {
     const repo = path.join(root, name);
     mkdirSync(repo);
@@ -385,7 +385,7 @@ function makeWorkspace(root, sides) {
   }
   const file = path.join(root, 'config.json');
   const repos = Object.entries(sides).map(([side, name]) => ({ name, side }));
-  writeFileSync(file, JSON.stringify({ workspaces: { shop: { root, repos } } }));
+  writeFileSync(file, JSON.stringify({ workspaces: { shop: { root, repos, ...keys } } }));
   return { ...process.env, SESSION_KIT_CONFIG: file };
 }
 
@@ -415,10 +415,13 @@ test('실행: 레포 1개 -> 쪽이 하나인 행, 짝 플래그 없음', () => 
   const r = runCli(env, path.join(root, 'shop-app-cart'));
   assert.deepEqual(body(r.stdout), [
     'rows 2: ok 0, flagged 2 | worktrees app 2',
+    'fetched: app -', // 원격이 없다
     '(root) same=- UNPUSHED', // 원격이 없는 레포라 upstream 이 없다
     '  app: develop 0/0 no-up DATE',
     'cart same=- UNPUSHED',
+    '  track: 코드',
     '  app: feat/cart 0/0 no-up DATE',
+    '    state: 시작 전',
   ]);
   assert.equal(r.status, 0);
 }));
@@ -432,19 +435,205 @@ test('실행: 레포 3개 -> 끝 이름으로 묶고 없는 쪽은 -, 쪽 순서
   const r = runCli(env, root);
   assert.deepEqual(body(r.stdout), [
     'rows 3: ok 0, flagged 3 | worktrees web 2, api 2, app 2',
+    'fetched: web -, api -, app -',
     '(root) same=Y UNPUSHED',
     '  web: develop 0/0 no-up DATE',
     '  api: develop 0/0 no-up DATE',
     '  app: develop 0/0 no-up DATE',
     'cart same=Y UNPUSHED:web+app',
+    '  track: 코드',
     '  web: feat/cart 0/0 no-up DATE',
+    '    state: 시작 전',
     '  api: -',
     '  app: feat/cart 0/0 no-up DATE',
+    '    state: 시작 전',
     'tax same=- UNPAIRED:api,UNPUSHED:api',
+    '  track: 코드',
     '  web: -',
     '  api: fix/tax 0/0 no-up DATE',
+    '    state: 시작 전',
     '  app: -',
   ]);
+  assert.equal(r.status, 0);
+}));
+
+/** 「메타」 표가 있는 진행 파일을 쓴다. rows 는 메타 행 { <이름>: <값> }, tasks 는 태스크 상태들이다. */
+function writeTrack(dir, file, rows, tasks = ['진행']) {
+  mkdirSync(dir, { recursive: true });
+  const meta = Object.entries(rows).map(([name, value]) => `| ${name} | ${value} |`);
+  writeFileSync(path.join(dir, file), [
+    '# 트랙 — 진행 파일', '', '## 메타', '', '| 항목 | 값 |', '| - | - |', ...meta, '',
+    '## 태스크', '', '| ID | 태스크 | 상태 |', '| - | - | - |', ...tasks.map((s, i) => `| T${i + 1} | 일 | ${s} |`), '',
+  ].join('\n'));
+}
+
+const STREAMS = [{ id: 'pay', title: '결제' }, { id: 'orders', title: '주문' }];
+
+test('실행: 가닥 순서로 묶는다 — 원본 폴더가 먼저, 「가닥 없음」이 맨 뒤, 묶음 안에서 워크트리 없는 트랙이 뒤', () => inTempDir((root) => {
+  const env = makeWorkspace(root, { app: 'shop-app' }, { streams: STREAMS, deployBranches: ['stage'] });
+  const repo = path.join(root, 'shop-app');
+  for (const name of ['cart', 'refund', 'zip']) gitIn(repo, 'worktree', 'add', '-q', '-b', `feat/${name}`, path.join(root, `shop-app-${name}`));
+  const plans = (name) => path.join(root, `shop-app-${name}`, 'docs', 'plans');
+  writeTrack(plans('cart'), 'cart.progress.md', { 브랜치: '`feat/cart` (기준 `origin/develop`)', 종류: '코드', 가닥: 'orders' });
+  writeTrack(plans('cart'), 'old.progress.md', { 브랜치: '`feat/old`', 종류: '기획', 가닥: 'pay' }); // 이미 병합한 다른 트랙의 파일
+  writeTrack(plans('refund'), 'refund.progress.md', { 브랜치: 'feat/refund', 가닥: '`pay`' });
+  const tracks = path.join(root, 'shop', 'tracks');
+  writeTrack(tracks, 'price.progress.md', { 종류: '협의', 가닥: 'orders', 상대: '결제팀', 기한: '2026-01-05' }, ['완료', '대기']);
+  writeTrack(tracks, 'report.progress.md', { 종류: '단발', 가닥: 'nowhere', 산출물: 'docs/report.html' }, ['완료']);
+  const r = runCli(env, root);
+  assert.deepEqual(body(r.stdout).slice(1), [
+    'fetched: app -',
+    '(root) same=- UNPUSHED',
+    '  app: develop 0/0 no-up DATE',
+    '== 결제',
+    'refund same=- DIRTY,UNPUSHED',
+    '  track: 코드 · 결제',
+    '  app: feat/refund 0/1 no-up DATE',
+    '    state: 진행 | stage ?',
+    '    progress: refund.progress.md done 0/1, doing 1, blocked 0, waiting 0, decide 0',
+    '== 주문',
+    'cart same=- DIRTY,UNPUSHED',
+    '  track: 코드 · 주문',
+    '  app: feat/cart 0/1 no-up DATE',
+    '    state: 진행 | stage ?',
+    '    progress: cart.progress.md done 0/1, doing 1, blocked 0, waiting 0, decide 0',
+    '    progress: old.progress.md done 0/1, doing 1, blocked 0, waiting 0, decide 0',
+    'price (워크트리 없음)',
+    '  track: 협의 · 주문 | 상대 결제팀 | 기한 DATE',
+    '    progress: price.progress.md done 1/2, doing 0, blocked 0, waiting 1, decide 0',
+    '== 가닥 없음',
+    'zip same=- UNPUSHED',
+    '  track: 코드 · 가닥 없음',
+    '  app: feat/zip 0/0 no-up DATE',
+    '    state: 시작 전',
+    'report (워크트리 없음)',
+    '  track: 단발 · 가닥 없음 | 산출물 docs/report.html',
+    '    progress: report.progress.md done 1/1, doing 0, blocked 0, waiting 0, decide 0',
+  ]);
+  assert.match(r.stdout, /\| 기한 2026-01-05\n/);
+  assert.equal(r.status, 0);
+}));
+
+test('실행: 레포 0개 + 워크트리 없는 트랙 -> 「레포 없음」 다음에 트랙. 가닥 설정이 없으면 == 줄도 가닥도 없다', () => inTempDir((root) => {
+  const env = makeWorkspace(root, {});
+  writeTrack(path.join(root, 'shop', 'tracks'), 'price.progress.md', { 종류: '협의', 가닥: 'orders', 상대: '결제팀' });
+  const r = runCli(env, root);
+  assert.equal(r.stdout, [
+    '레포 없음 (작업공간 shop)',
+    'price (워크트리 없음)',
+    '  track: 협의 | 상대 결제팀',
+    '    progress: price.progress.md done 0/1, doing 1, blocked 0, waiting 0, decide 0',
+    '',
+  ].join('\n'));
+  assert.equal(r.status, 0);
+}));
+
+test('실행: 레포 하나가 실패해도 나머지를 보이고, ERROR 줄과 종료코드 1 로 끝난다', () => inTempDir((root) => {
+  const env = makeWorkspace(root, { web: 'shop-web', api: 'shop-api' });
+  gitIn(path.join(root, 'shop-web'), 'worktree', 'add', '-q', '-b', 'feat/cart', path.join(root, 'shop-web-cart'));
+  rmSync(path.join(root, 'shop-api'), { recursive: true, force: true });
+  const r = runCli(env, root);
+  const lines = body(r.stdout);
+  assert.deepEqual(lines.slice(0, -1), [
+    'rows 2: ok 0, flagged 2 | worktrees web 2',
+    'fetched: web -, api ?',
+    '(root) same=- UNPUSHED', // api 를 읽지 못했으니 짝이 없다고(UNPAIRED) 하지 않는다
+    '  web: develop 0/0 no-up DATE',
+    'cart same=- UNPUSHED',
+    '  track: 코드',
+    '  web: feat/cart 0/0 no-up DATE',
+    '    state: 시작 전',
+  ]);
+  assert.match(lines.at(-1), /^ERROR: api: git -C .*shop-api /);
+  assert.equal(r.status, 1);
+}));
+
+test('실행: 레포 3개 중 하나를 읽지 못하면, 남은 둘 중 한 쪽에만 있는 트랙에 UNPAIRED 를 붙이지 않는다', () => inTempDir((root) => {
+  const env = makeWorkspace(root, { web: 'shop-web', api: 'shop-api', app: 'shop-app' });
+  for (const name of ['shop-web', 'shop-app']) gitIn(path.join(root, name), 'worktree', 'add', '-q', '-b', 'feat/cart', path.join(root, `${name}-cart`));
+  const flags = () => body(runCli(env, root).stdout).find((l) => l.startsWith('cart '));
+  assert.equal(flags(), 'cart same=Y UNPUSHED:web+app');
+  rmSync(path.join(root, 'shop-app'), { recursive: true, force: true });
+  assert.equal(flags(), 'cart same=- UNPUSHED:web');
+}));
+
+test('실행: 레포의 상태만 읽지 못하면 행은 보이고 상태는 ?, ERROR 줄과 종료코드 1', () => inTempDir((root) => {
+  const env = makeWorkspace(root, { web: 'shop-web' });
+  const web = path.join(root, 'shop-web');
+  gitIn(web, 'remote', 'add', 'origin', path.join(root, 'none.git'));
+  gitIn(web, 'worktree', 'add', '-q', '-b', 'feat/cart', path.join(root, 'shop-web-cart'));
+  const origin = path.join(web, '.git', 'refs', 'remotes', 'origin');
+  mkdirSync(origin, { recursive: true });
+  writeFileSync(path.join(origin, 'develop'), `${'1'.repeat(40)}\n`); // 없는 커밋을 가리킨다
+  const r = runCli(env, root);
+  const lines = body(r.stdout);
+  assert.deepEqual(lines.slice(4, -1), ['cart same=- UNPUSHED', '  track: 코드', '  web: feat/cart 0/0 no-up DATE', '    state: ?']);
+  assert.match(lines.at(-1), /^ERROR: web: git -C .*shop-web /);
+  assert.equal(r.status, 1);
+}));
+
+test('실행: 워크트리 없는 트랙의 파일을 읽지 못하면 ERROR: tracks 줄과 종료코드 1', () => inTempDir((root) => {
+  const env = makeWorkspace(root, { web: 'shop-web' });
+  mkdirSync(path.join(root, 'shop', 'tracks', 'price.progress.md'), { recursive: true }); // 파일이 아니라 폴더다
+  const r = runCli(env, root);
+  const lines = body(r.stdout);
+  assert.equal(lines[2], '(root) same=- UNPUSHED');
+  assert.match(lines.at(-1), /^ERROR: tracks: /);
+  assert.equal(r.status, 1);
+}));
+
+test('실행: 새 파일을 숨기는 git 설정이 있어도 병합 뒤의 새 파일은 미커밋 변경이다', () => inTempDir((root) => {
+  const env = makeWorkspace(root, { web: 'shop-web' });
+  const web = path.join(root, 'shop-web');
+  const wt = path.join(root, 'shop-web-cart');
+  gitIn(web, 'worktree', 'add', '-q', '-b', 'feat/cart', wt);
+  gitIn(wt, 'commit', '-q', '--allow-empty', '--no-verify', '-m', 'a');
+  gitIn(web, 'merge', '-q', '--ff-only', 'feat/cart');
+  gitIn(web, 'config', 'status.showUntrackedFiles', 'no');
+  writeFileSync(path.join(wt, 'new.txt'), 'x');
+  assert.deepEqual(body(runCli(env, root).stdout).slice(4), [
+    'cart same=- DIRTY,UNPUSHED', '  track: 코드', '  web: feat/cart 0/1 no-up DATE', '    state: 병합됨 · 미커밋 있음',
+  ]);
+}));
+
+test('실행: 병합하고 워크트리를 지운 브랜치는 「남은 브랜치」, 기본 브랜치를 찾지 못한 레포는 모두 ?', () => inTempDir((root) => {
+  const env = makeWorkspace(root, { web: 'shop-web', api: 'shop-api' }, { deployBranches: ['stage'] });
+  const web = path.join(root, 'shop-web');
+  for (const name of ['feat/a', 'feat/b', 'stage']) {
+    gitIn(web, 'checkout', '-q', '-b', name, 'develop');
+    gitIn(web, 'commit', '-q', '--allow-empty', '--no-verify', '-m', name);
+    gitIn(web, 'checkout', '-q', 'develop');
+    gitIn(web, 'merge', '-q', '--no-ff', '--no-verify', '-m', 'merge', name);
+  }
+  gitIn(web, 'branch', 'feat/empty'); // 커밋이 없던 브랜치는 병합된 것이 아니다
+  gitIn(web, 'worktree', 'add', '-q', path.join(root, 'shop-web-b'), 'feat/b');
+  const api = path.join(root, 'shop-api');
+  gitIn(api, 'branch', '-m', 'develop', 'main');
+  gitIn(api, 'worktree', 'add', '-q', '-b', 'feat/b', path.join(root, 'shop-api-b'));
+  const r = runCli(env, root);
+  assert.deepEqual(body(r.stdout).slice(5), [
+    'b same=Y UNPUSHED',
+    '  track: 코드',
+    '  web: feat/b 0/0 no-up DATE',
+    '    state: 병합됨 · 정리 필요 | stage 포함',
+    '  api: feat/b 0/0 no-up DATE',
+    '    state: ? | stage ?',
+    '남은 브랜치 web: feat/a',
+  ]);
+  assert.equal(r.status, 0);
+}));
+
+test('실행: 폴더가 지워진 워크트리는 MISSING 이고, 미커밋 변경을 모르므로 state 줄이 없다', () => inTempDir((root) => {
+  const env = makeWorkspace(root, { web: 'shop-web' });
+  const wt = path.join(root, 'shop-web-cart');
+  gitIn(path.join(root, 'shop-web'), 'worktree', 'add', '-q', '-b', 'feat/cart', wt);
+  rmSync(wt, { recursive: true, force: true });
+  const r = runCli(env, root);
+  const lines = body(r.stdout);
+  const at = lines.indexOf('cart same=- MISSING');
+  assert.equal(lines[at + 1], '  track: 코드');
+  assert.match(lines[at + 2], /^ {2}web: feat\/cart MISSING/);
+  assert.equal(lines.length, at + 3);
   assert.equal(r.status, 0);
 }));
 
@@ -503,9 +692,11 @@ test('report: test session progress file <topic>.test.progress.md is listed as a
     assert.deepEqual(progressLines, ['    progress: login.test.progress.md done 1/2, doing 1, blocked 0, waiting 0, decide 0']);
     // The line sits under the api side of the test-login row: detached, 0 modified, 1 untracked (docs/), no upstream.
     const at = lines.indexOf(progressLines[0]);
-    assert.match(lines[at - 1], /^ {2}api: \(detached [0-9a-f]{7}\) 0\/1 - \d{4}-\d{2}-\d{2}$/);
-    assert.equal(lines[at - 3], 'test-login same=- DETACHED:api,DIRTY:api');
-    assert.equal(lines[at - 2], '  web: -');
+    assert.equal(lines[at - 1], '    state: -');
+    assert.match(lines[at - 2], /^ {2}api: \(detached [0-9a-f]{7}\) 0\/1 - \d{4}-\d{2}-\d{2}$/);
+    assert.equal(lines[at - 5], 'test-login same=- DETACHED:api,DIRTY:api');
+    assert.equal(lines[at - 4], '  track: 시험');
+    assert.equal(lines[at - 3], '  web: -');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -6,7 +6,6 @@
 // Pure functions are exported; git, herdr, glab, network and file-system calls live in the outer layer only.
 //
 // 작업공간은 pair-status.mjs 와 같은 방법으로 고른다(settings.mjs). 여기서만 읽는 작업공간의 선택 키:
-//   "baseBranch": "develop"                                          the branch MRs go to
 //   "gitlab": { "host": "<gitlab host>", "projects": { "<side>": <id>, ... } }
 //   "github": { "repos": { "<side>": "<owner>/<repo>", ... } }
 // 쪽마다 값이 하나씩 있어야 한다. Set at most one of gitlab / github; neither -> MR cells stay ?.
@@ -14,11 +13,11 @@
 import { execFile } from 'node:child_process';
 import { stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { collectRows, git, isMissing, upstreamText } from './pair-status.mjs';
+import { collectRows, errorLines, isMissing, upstreamText } from './pair-status.mjs';
 import { isDirectRun } from './paths.mjs';
-import { loadWorkspace, noRepoLine, repoPaths, takeWorkspaceArg } from './settings.mjs';
+import { baseBranchOf, loadWorkspace, noRepoLine, repoPaths, takeWorkspaceArg } from './settings.mjs';
+import { arrangeTracks, git, judgeState, pad2, soloStateText, STATE, stateText } from './track-state.mjs';
 
-const DEFAULT_BASE_BRANCH = 'develop';
 const MR_INTERVAL_MS = 60 * 1000;
 // GitHub allows 60 unauthenticated requests per hour per IP. Two repos every 5 minutes use 24 of them.
 // 레포가 더 많으면 그만큼 간격을 늘려 시간당 24회를 지킨다(mrIntervalMs).
@@ -28,7 +27,7 @@ const DEFAULT_WATCH_SEC = 15;
 const RUN_TIMEOUT_MS = 20 * 1000;
 const OPEN_WAIT_MS = 15 * 1000;
 
-export const STATUS = { doing: '진행', pushed: '푸시됨', mrOpen: 'MR 열림', done: '끝' };
+const MR_OPEN = 'MR 열림';
 export const HEADER = ['탭 이름', '트랙', '레포', '브랜치', '시작', '커밋/푸시', 'MR', '상태'];
 
 // ---- settings ----
@@ -40,7 +39,7 @@ const OWNER_REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
  * A malformed `gitlab` or `github` key is an error, so a typo does not hide every MR. Both keys set is an error.
  */
 export function boardSettings(workspace) {
-  const { baseBranch, gitlab: g, github: h } = workspace;
+  const { gitlab: g, github: h } = workspace;
   const sides = workspace.repos.map((r) => r.side);
   const absent = (v) => v === undefined || v === null;
   if (!absent(g) && !absent(h)) throw new Error('settings: set "gitlab" or "github", not both');
@@ -59,7 +58,7 @@ export function boardSettings(workspace) {
     }
     github = { repos: Object.fromEntries(sides.map((s) => [s, h.repos[s]])) };
   }
-  return { baseBranch: typeof baseBranch === 'string' && baseBranch ? baseBranch : DEFAULT_BASE_BRANCH, gitlab, github };
+  return { baseBranch: baseBranchOf(workspace), gitlab, github };
 }
 
 /** GitLab API path tail: MRs to the base branch, latest updated first, first page only. */
@@ -150,7 +149,6 @@ export function tabCell(labels, wtPath) {
 // ---- start time ----
 
 const validDate = (d) => d instanceof Date && d.getTime() > 0;
-const pad2 = (n) => String(n).padStart(2, '0');
 
 /** Local time as `MM-DD HH:mm`. */
 export function formatTime(d) {
@@ -175,21 +173,13 @@ export function startCell({ root, adminBirth, reflogOldest }) {
   return '-';
 }
 
-// ---- push, MR, status ----
-
-/**
- * Pushed when refs/remotes/origin/<branch> exists (`origin.sha`) and the local branch is not ahead of it.
- * The upstream of `git status` is not used: before the first push it is origin/develop.
- */
-export function isPushed(origin) {
-  return Boolean(origin && origin.sha) && origin.ahead === 0;
-}
+// ---- MR, status ----
 
 /**
  * MR list (GitLab, or GitHub through fromGithubPulls) -> the latest MR (updated_at, then iid) from `branch` to `base`.
  * null when there is none or no branch; undefined when the list is unknown (null: the MR source failed or is not set).
  */
-export function pickMr(mrs, branch, base = DEFAULT_BASE_BRANCH) {
+export function pickMr(mrs, branch, base = baseBranchOf({})) {
   if (!branch) return null;
   if (!Array.isArray(mrs)) return undefined;
   const mine = mrs.filter((m) => m.source_branch === branch && m.target_branch === base);
@@ -204,15 +194,17 @@ export function mrCell(mr) {
   return `${mr.mark || '!'}${mr.iid} ${mr.state}`;
 }
 
+const isMergedMr = (mr, side) => Boolean(mr) && mr.state === 'merged' && mr.sha === side.head;
+
 /**
- * Status of one side, first match wins: merged MR whose sha is the local branch tip -> 끝,
- * opened MR -> MR 열림, pushed to origin/<branch> -> 푸시됨, else 진행.
+ * 한 쪽의 상태 단어: judgeState 의 상태에 MR 을 겹친 것이다. origin 은 judgeState 의 facts 다.
+ * 병합된 MR 의 sha 가 브랜치 끝이면 병합됨이다. 커밋을 합쳐서(squash) 병합하면 git 만으로는 알 수 없다.
+ * 열린 MR 은 상태가 푸시됨이나 진행일 때만 보인다.
  */
 export function judgeStatus(side, origin, mr) {
-  if (mr && mr.state === 'merged' && mr.sha === side.head) return STATUS.done;
-  if (mr && mr.state === 'opened') return STATUS.mrOpen;
-  if (isPushed(origin)) return STATUS.pushed;
-  return STATUS.doing;
+  if (isMergedMr(mr, side)) return STATE.merged;
+  const state = judgeState(side, origin);
+  return mr && mr.state === 'opened' && [STATE.pushed, STATE.doing].includes(state) ? MR_OPEN : state;
 }
 
 // ---- table ----
@@ -227,30 +219,47 @@ export function displayWidth(s) {
 }
 
 /**
+ * 원본 폴더의 상태 단어. 트랙이 아니라 git 으로 병합을 판정하지 않는다.
+ * origin = { sha, ahead }: origin/<브랜치> 의 끝과, 그것보다 앞선 로컬 커밋 수. 읽지 못했으면 null.
+ */
+function rootStatus(side, origin, mr) {
+  if (isMergedMr(mr, side)) return STATE.merged;
+  if (mr && mr.state === 'opened') return MR_OPEN;
+  if (!origin) return STATE.unknown;
+  return origin.sha && origin.ahead === 0 ? STATE.pushed : STATE.doing;
+}
+
+function stateCell(row, side, origin, mr) {
+  if (isMissing(side)) return '-';
+  if (row.suffix === '') return rootStatus(side, origin, mr);
+  return stateText(judgeStatus(side, origin || { unknown: true }, mr), side);
+}
+
+/**
  * pair-status 행 + facts -> 표의 줄(칸은 HEADER 순서). 쪽은 설정 순서이고 없는 쪽은 건너뛴다.
- * facts = { tabs: Map|null, mrs: { <쪽>: MR 목록 | null }, sides: Map(path -> { origin, start }), baseBranch }.
+ * 트랙은 가닥 순서로 놓는다. 워크트리가 없는 트랙은 한 줄이다.
+ * facts = { tabs: Map|null, mrs: { <쪽>: MR 목록 | null }, sides: Map(path -> { origin, start }), baseBranch, solos, streams }.
+ * origin 은 트랙이면 judgeState 의 facts, 원본 폴더면 rootStatus 의 origin 이다.
  */
 export function boardLines(rows, facts) {
-  const lines = [];
-  for (const row of rows) {
-    for (const [repo, side] of Object.entries(row.sides)) {
-      if (!side) continue;
-      const f = facts.sides.get(side.path) || {};
-      const missing = isMissing(side);
-      const mr = missing ? null : pickMr(facts.mrs[repo], side.branch, facts.baseBranch);
-      lines.push([
-        tabCell(facts.tabs, side.path),
-        row.suffix === '' ? '(root)' : row.suffix,
-        repo,
-        side.branch || `(detached ${String(side.head || '').slice(0, 7)})`,
-        f.start || '-',
-        missing ? 'MISSING' : upstreamText(side),
-        mrCell(mr),
-        missing ? '-' : judgeStatus(side, f.origin, mr),
-      ]);
-    }
-  }
-  return lines;
+  const sideLines = (row) => Object.entries(row.sides).filter(([, side]) => side).map(([repo, side]) => {
+    const f = facts.sides.get(side.path) || {};
+    const missing = isMissing(side);
+    const mr = missing ? null : pickMr(facts.mrs[repo], side.branch, facts.baseBranch);
+    return [
+      tabCell(facts.tabs, side.path),
+      row.suffix === '' ? '(root)' : row.suffix,
+      repo,
+      side.branch || `(detached ${String(side.head || '').slice(0, 7)})`,
+      f.start || '-',
+      missing ? 'MISSING' : upstreamText(side),
+      mrCell(mr),
+      stateCell(row, side, f.origin, mr),
+    ];
+  });
+  const { roots, groups } = arrangeTracks(rows, facts.solos || [], facts.streams);
+  return [...roots, ...groups.flatMap((g) => g.items)]
+    .flatMap((item) => (item.sides ? sideLines(item) : [['-', item.name, '-', '-', '-', '-', '-', soloStateText(item)]]));
 }
 
 /** Header + separator + lines, columns padded by display width and joined by two spaces. */
@@ -404,16 +413,13 @@ async function readMrLists(settings, token) {
   return Object.fromEntries(await Promise.all(Object.entries(ids).map(async ([side, id]) => [side, await read(id)])));
 }
 
-/** { sha, ahead } of refs/remotes/origin/<branch> against refs/heads/<branch>; sha null when that ref is absent. */
+/** 원본 폴더의 { sha, ahead }: refs/remotes/origin/<브랜치> 의 끝과 앞선 로컬 커밋 수. 그 ref 가 없으면 sha 가 null 이다. 레포를 읽지 못했으면 null. */
 async function readOrigin(side) {
-  if (!side.branch || isMissing(side)) return { sha: null, ahead: null };
-  const ref = `refs/remotes/origin/${side.branch}`;
-  const out = await git(side.path, ['for-each-ref', '--format=%(refname) %(objectname)', ref]);
-  const hit = out.split(/\r?\n/).map((l) => l.split(' ')).find(([name]) => name === ref);
-  if (!hit) return { sha: null, ahead: null };
-  if (hit[1] === side.head) return { sha: hit[1], ahead: 0 };
-  const n = await git(side.path, ['rev-list', '--count', `${ref}..refs/heads/${side.branch}`]);
-  return { sha: hit[1], ahead: Number(n.trim()) };
+  if (side.branch && side.facts.sha === undefined) return null;
+  const sha = side.facts.sha ?? null;
+  if (sha === null || sha === side.head) return { sha, ahead: sha && 0 };
+  const n = await git(side.path, ['rev-list', '--count', `${sha}..${side.head}`]);
+  return { sha, ahead: Number(n.trim()) };
 }
 
 const startCache = new Map();
@@ -444,26 +450,27 @@ async function frame(state, now, workspace, settings) {
     state.mrs = await readMrLists(settings, token);
     state.mrFailed = Object.keys(state.mrs).filter((r) => state.mrs[r] === null);
   }
-  const [{ rows }, tabs] = await Promise.all([collectRows(workspace), readTabs()]);
+  const [{ rows, solos, errors }, tabs] = await Promise.all([collectRows(workspace), readTabs()]);
   const sides = new Map();
   await Promise.all(rows.flatMap((row) => Object.values(row.sides).filter(Boolean).map(async (side) => {
-    const [origin, start] = await Promise.all([readOrigin(side), readStart(side, row.suffix === '')]);
+    const root = row.suffix === '';
+    const [origin, start] = await Promise.all([root ? readOrigin(side) : side.facts, readStart(side, root)]);
     sides.set(side.path, { origin, start });
   })));
-  return renderTable(HEADER, boardLines(rows, { tabs, mrs: state.mrs, sides, baseBranch: settings.baseBranch }));
+  const facts = { tabs, mrs: state.mrs, sides, baseBranch: settings.baseBranch, solos, streams: workspace.streams };
+  return {
+    body: [renderTable(HEADER, boardLines(rows, facts)), ...errorLines(errors)].join('\n'),
+    failed: errors.length > 0,
+  };
 }
 
-/** Head line + table of one frame. A failed frame still gets the head line, with the error under it. */
+/** 한 화면 -> { text: 머리 줄 + 표, failed }. A failed frame still gets the head line, with the error under it. */
 async function screen(state, watchSec, now, workspace, settings) {
-  let body;
-  try {
-    body = await frame(state, now, workspace, settings);
-  } catch (err) {
-    body = `ERROR: ${err.message}`;
-  }
+  const { body, failed } = await frame(state, now, workspace, settings)
+    .catch((err) => ({ body: `ERROR: ${err.message}`, failed: true }));
   const mrAt = Number.isFinite(state.mrAt) ? new Date(state.mrAt) : null;
   const source = settings.github ? 'github' : settings.gitlab ? 'gitlab' : null;
-  return `${headLine({ refreshed: new Date(now), watchSec, source, mrAt, mrFailed: state.mrFailed })}\n${body}`;
+  return { text: `${headLine({ refreshed: new Date(now), watchSec, source, mrAt, mrFailed: state.mrFailed })}\n${body}`, failed };
 }
 
 /** `herdr <args>` -> `result` of its JSON, or null when it prints nothing. */
@@ -509,7 +516,7 @@ async function openBoard(workspace) {
   // readProcesses reads the process table with PowerShell. Elsewhere, run --watch in a pane by hand.
   if (process.platform !== 'win32') throw new Error('--open runs on Windows only; run --watch in a herdr pane by hand');
   const repos = repoPaths(workspace);
-  const [firstRepo] = Object.values(repos);
+  const [firstRepo = workspace.root] = Object.values(repos);
   const plan = planOpen(await readPanes(), workspace.name);
   if (plan.action === 'focus') {
     await herdr('tab', 'focus', plan.tabId);
@@ -531,8 +538,11 @@ async function main() {
   const { open, watchSec } = parseArgs(rest);
   const workspace = loadWorkspace(name);
   if (workspace.repos.length === 0) {
-    console.log(noRepoLine(workspace));
-    return;
+    const { solos, errors } = await collectRows(workspace);
+    if (solos.length + errors.length === 0) {
+      console.log(noRepoLine(workspace));
+      return 0;
+    }
   }
   if (open) {
     try {
@@ -541,17 +551,18 @@ async function main() {
       // execFile messages carry the command's stderr on further lines; --open reports one line.
       throw new Error(err.message.trim().replace(/\s*[\r\n]+\s*/g, ' '));
     }
-    return;
+    return 0;
   }
   const settings = boardSettings(workspace);
   const state = { mrAt: -Infinity, mrFailed: [], mrs: {} };
   if (watchSec === null) {
-    console.log(await screen(state, null, Date.now(), workspace, settings));
-    return;
+    const { text, failed } = await screen(state, null, Date.now(), workspace, settings);
+    console.log(text);
+    return failed ? 1 : 0;
   }
   for (;;) {
     const started = Date.now();
-    const text = await screen(state, watchSec, started, workspace, settings);
+    const { text } = await screen(state, watchSec, started, workspace, settings);
     process.stdout.write(`\x1b[2J\x1b[3J\x1b[H${text}\n`);
     // Fixed rate: the next frame starts watchSec after this one started, not after it ended.
     await new Promise((resolve) => setTimeout(resolve, Math.max(0, watchSec * 1000 - (Date.now() - started))));
@@ -559,7 +570,7 @@ async function main() {
 }
 
 if (isDirectRun(import.meta.url)) {
-  main().then(() => process.exit(0), (err) => {
+  main().then((code) => process.exit(code), (err) => {
     console.log(`ERROR: ${err.message}`);
     process.exit(1);
   });

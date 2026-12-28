@@ -1,16 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   normPath, tabLabelsByPath, tabCell, formatTime, parseReflogOldest, startCell,
-  isPushed, pickMr, mrCell, judgeStatus, displayWidth, boardLines, renderTable, parseArgs,
+  pickMr, mrCell, judgeStatus, displayWidth, boardLines, renderTable, parseArgs,
   formatClock, headLine, BOARD_TAB, descendants, planOpen, pickWorkspace, boardCommand, boardSettings, mrQuery,
   prQuery, githubHeaders, mrIntervalMs, fromGithubPulls,
 } from './track-board.mjs';
+import { isPushed } from './track-state.mjs';
 
 // ---- settings: 작업공간의 선택 키 baseBranch · gitlab · github ----
 
@@ -132,13 +133,13 @@ test('fromGithubPulls: not a list (error body) -> null, so the MR cell shows ?',
   assert.equal(mrCell(pickMr(fromGithubPulls({ message: 'Not Found' }), 'feat/x')), '?');
 });
 
-test('GitHub PR through pickMr, mrCell and judgeStatus: #number, 끝 only when the head sha is the local tip', () => {
+test('GitHub PR through pickMr, mrCell and judgeStatus: #number, 병합됨 only when the head sha is the local tip', () => {
   const head = 'a'.repeat(40);
   const mrs = fromGithubPulls([pr(7, { state: 'closed', merged_at: '2026-12-02T00:00:00Z' })]);
   const mr = pickMr(mrs, 'feat/x');
   assert.equal(mrCell(mr), '#7 merged');
   const s = { branch: 'feat/x', head };
-  assert.equal(judgeStatus(s, { sha: head, ahead: 0 }, mr), '끝');
+  assert.equal(judgeStatus(s, { sha: head, ahead: 0 }, mr), '병합됨');
   assert.equal(judgeStatus({ ...s, head: 'b'.repeat(40) }, { sha: 'b'.repeat(40), ahead: 0 }, mr), '푸시됨');
   assert.equal(judgeStatus(s, { sha: head, ahead: 0 }, pickMr(fromGithubPulls([pr(8)]), 'feat/x')), 'MR 열림');
 });
@@ -262,11 +263,11 @@ test('status: opened MR -> MR 열림', () => {
   assert.equal(judgeStatus(side(), { sha: HEAD, ahead: 0 }, mrOf(14, 'opened', HEAD)), 'MR 열림');
 });
 
-test('status: merged MR whose sha is the local tip -> 끝', () => {
-  assert.equal(judgeStatus(side(), { sha: HEAD, ahead: 0 }, mrOf(52, 'merged', HEAD)), '끝');
+test('status: merged MR whose sha is the local tip -> 병합됨', () => {
+  assert.equal(judgeStatus(side(), { sha: HEAD, ahead: 0 }, mrOf(52, 'merged', HEAD)), '병합됨');
 });
 
-test('status: merged MR but local tip moved on -> not 끝', () => {
+test('status: merged MR but local tip moved on -> not 병합됨', () => {
   // new local commits after the merge, not pushed
   assert.equal(judgeStatus(side({ ahead: 1 }), { sha: OTHER, ahead: 1 }, mrOf(52, 'merged', OTHER)), '진행');
   // new commits pushed, no new MR yet
@@ -281,6 +282,24 @@ test('status: upstream is only origin/develop (before first push) -> not pushed'
 
 test('status: GitLab unknown (undefined MR) falls back to git only', () => {
   assert.equal(judgeStatus(side(), { sha: HEAD, ahead: 0 }, undefined), '푸시됨');
+});
+
+test('status: MR 열림 은 git 상태가 푸시됨이나 진행일 때만, 병합된 MR 의 sha 가 끝과 같으면 git 이 몰라도 병합됨', () => {
+  const opened = mrOf(14, 'opened', HEAD);
+  const merged = mrOf(14, 'merged', HEAD); // squash 병합이면 끝이 기본 브랜치에 없다
+  const facts = {
+    pushed: { created: true, inBase: false, sha: HEAD },
+    doing: { created: true, inBase: false, sha: null },
+    merged: { created: true, inBase: true, sha: HEAD },
+    idle: { created: false, inBase: true, sha: null },
+    unknown: { unknown: true },
+  };
+  const want = { pushed: ['푸시됨', 'MR 열림'], doing: ['진행', 'MR 열림'], merged: ['병합됨', '병합됨'], idle: ['시작 전', '시작 전'], unknown: ['?', '?'] };
+  for (const [name, [alone, withMr]] of Object.entries(want)) {
+    assert.equal(judgeStatus(side(), facts[name], null), alone, name);
+    assert.equal(judgeStatus(side(), facts[name], opened), withMr, name);
+    assert.equal(judgeStatus(side(), facts[name], merged), '병합됨', name);
+  }
 });
 
 // ---- MR pick ----
@@ -370,6 +389,45 @@ test('boardLines: 레포 3개 -> 쪽 이름과 순서는 행을 따르고, MR �
     ['-', 'x', 'web', 'feat/x', '-', '+0/-0', '-', '푸시됨'],
     ['-', 'x', 'app', 'feat/x', '-', '+0/-0', '!3 opened', 'MR 열림'],
   ]);
+});
+
+test('boardLines: 원본 폴더가 먼저, 트랙은 가닥 순서, 워크트리 없는 트랙은 레포와 브랜치가 - 인 한 줄', () => {
+  const row = (suffix, stream) => ({ suffix, track: { stream }, sides: { web: side({ path: suffix, branch: `feat/${suffix || 'root'}` }) } });
+  const solo = (name, stream, due, done) => ({ name, track: { stream, due }, counts: { done, total: 2 } });
+  const facts = {
+    tabs: null, mrs: { web: [] }, sides: new Map(),
+    streams: [{ id: 'pay', title: '결제' }, { id: 'orders', title: '주문' }],
+    solos: [solo('price', 'pay', '2026-01-05', 1), solo('memo', 'pay', null, 0), solo('report', null, '2026-01-05', 2)],
+  };
+  const lines = boardLines([row('', null), row('a', null), row('b', 'orders'), row('c', 'pay')], facts);
+  assert.deepEqual(lines.map((l) => l[1]), ['(root)', 'c', 'price', 'memo', 'b', 'a', 'report']);
+  assert.deepEqual(lines[2], ['-', 'price', '-', '-', '-', '-', '-', '기한 01-05']);
+  assert.deepEqual([lines[3][7], lines[6][7]], ['진행', '끝']);
+});
+
+test('boardLines: 상태 칸 — 병합됨에는 말을 덧붙이고, detached 는 -, facts 가 없으면 ?', () => {
+  const merged = { created: true, inBase: true, sha: HEAD, deploys: { stage: true } };
+  const cell = (over, origin, suffix = 'x') => boardLines([{ suffix, track: { stream: null }, sides: { web: side({ path: 'p', ...over }) } }],
+    { tabs: null, mrs: { web: [] }, sides: new Map([['p', { origin, start: '-' }]]) })[0][7];
+  assert.equal(cell({}, merged), '병합됨 · 정리 필요');
+  assert.equal(cell({ untracked: 1 }, merged), '병합됨 · 미커밋 있음');
+  assert.equal(cell({ branch: null, detached: true }, {}), '-');
+  assert.equal(cell({}, undefined), '?');
+});
+
+test('boardLines: 원본 폴더는 upstream 이 아니라 origin/<브랜치> 로 보고, MR 도 본다', () => {
+  const cell = (over, origin, mrs = []) => boardLines([{ suffix: '', track: { stream: null }, sides: { web: side({ path: 'p', ...over }) } }],
+    { tabs: null, mrs: { web: mrs }, sides: new Map([['p', { origin, start: '-' }]]) })[0][7];
+  const none = { sha: null, ahead: null };
+  const same = { sha: HEAD, ahead: 0 };
+  assert.equal(cell({ upstream: 'origin/develop' }, none), '진행'); // 아직 푸시하지 않았다
+  assert.equal(cell({ upstream: 'origin/develop', ahead: 1 }, same), '푸시됨'); // push -u 없이 푸시했다
+  assert.equal(cell({ upstream: 'develop' }, none), '진행'); // 로컬 브랜치를 따라간다
+  assert.equal(cell({}, { sha: OTHER, ahead: 0 }), '푸시됨'); // 원격이 앞서 있다
+  assert.equal(cell({}, { sha: OTHER, ahead: 2 }), '진행');
+  assert.equal(cell({}, same, [mrOf(1, 'opened', HEAD)]), 'MR 열림');
+  assert.equal(cell({}, same, [mrOf(1, 'merged', HEAD)]), '병합됨');
+  assert.equal(cell({}, null), '?'); // 레포를 읽지 못했다
 });
 
 // ---- head line ----
@@ -575,6 +633,82 @@ test('실행: 레포 0개 -> 한 번 · --watch · --open 모두 「레포 없�
     const r = runInEmptyWorkspace(args);
     assert.equal(r.stdout, '레포 없음 (작업공간 personal)\n', args.join(' '));
     assert.equal(r.status, 0);
+  }
+});
+
+/** PATH 를 바꾼 환경. herdr 와 glab 을 찾지 못하게 하여, 시험이 떠 있는 herdr 를 부르지 않게 한다. */
+function envWithPath(dir, extra) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== 'PATH' && k !== 'GITHUB_TOKEN'));
+  return { ...env, PATH: dir, ...extra };
+}
+
+/** 표의 줄 -> 트랙 · 레포 · 상태 칸. */
+const trackCells = (out) => out.split('\n').filter((l) => l.startsWith('-  ')).map((l) => l.split(/ {2,}/)).map((c) => [c[1], c[2], c.at(-1)]);
+
+test('실행: 레포 0개라도 워크트리 없는 트랙이 있으면 표를 보인다', () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'track-board-'));
+  try {
+    const file = path.join(root, 'config.json');
+    writeFileSync(file, JSON.stringify({ workspaces: { personal: { root, repos: [] } } }));
+    mkdirSync(path.join(root, 'personal', 'tracks'), { recursive: true });
+    writeFileSync(path.join(root, 'personal', 'tracks', 'price.progress.md'), '## 메타\n\n| 항목 | 값 |\n| - | - |\n| 종류 | 협의 |\n| 기한 | 2026-01-05 |\n');
+    const r = spawnSync(process.execPath, [SCRIPT], { cwd: root, env: envWithPath(root, { SESSION_KIT_CONFIG: file }), encoding: 'utf8', windowsHide: true, timeout: 20000 });
+    assert.deepEqual(trackCells(r.stdout), [['price', '-', '기한 01-05']]);
+    assert.equal(r.status, 0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('실행: 병합된 트랙을 병합됨으로 보이고, 레포 하나가 실패하면 표 아래 ERROR 줄과 종료코드 1', () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'track-board-'));
+  try {
+    const g = (...args) => execFileSync('git', ['-C', path.join(root, 'shop-web'), '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { windowsHide: true });
+    mkdirSync(path.join(root, 'shop-web'));
+    g('init', '-q', '-b', 'develop');
+    g('commit', '-q', '--allow-empty', '--no-verify', '-m', 'init');
+    g('checkout', '-q', '-b', 'feat/cart');
+    g('commit', '-q', '--allow-empty', '--no-verify', '-m', 'a');
+    g('checkout', '-q', 'develop');
+    g('merge', '-q', '--ff-only', 'feat/cart');
+    g('worktree', 'add', '-q', path.join(root, 'shop-web-cart'), 'feat/cart');
+    const file = path.join(root, 'config.json');
+    writeFileSync(file, JSON.stringify({ workspaces: { shop: { root, repos: shop().repos } } })); // shop-api 폴더는 없다
+    const gitDir = execFileSync('git', ['--exec-path'], { encoding: 'utf8', windowsHide: true }).trim();
+    const r = spawnSync(process.execPath, [SCRIPT], { cwd: root, env: envWithPath(gitDir, { SESSION_KIT_CONFIG: file }), encoding: 'utf8', windowsHide: true, timeout: 20000 });
+    assert.deepEqual(trackCells(r.stdout), [['(root)', 'web', '진행'], ['cart', 'web', '병합됨 · 정리 필요']]);
+    assert.match(r.stdout.trimEnd().split('\n').at(-1), /^ERROR: api: git -C .*shop-api /);
+    assert.equal(r.status, 1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('실행: 원본 폴더의 상태는 origin/<브랜치> 와 견준다 — 앞선 커밋이 있으면 진행, 뒤처졌으면 푸시됨', () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'track-board-'));
+  try {
+    const repo = path.join(root, 'shop-web');
+    const g = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { windowsHide: true });
+    mkdirSync(repo);
+    g('init', '-q', '-b', 'develop');
+    for (const m of ['a', 'b']) g('commit', '-q', '--allow-empty', '--no-verify', '-m', m);
+    g('remote', 'add', 'origin', path.join(root, 'none.git'));
+    const file = path.join(root, 'config.json');
+    writeFileSync(file, JSON.stringify({ workspaces: { shop: { root, repos: [{ name: 'shop-web', side: 'web' }] } } }));
+    const gitDir = execFileSync('git', ['--exec-path'], { encoding: 'utf8', windowsHide: true }).trim();
+    const state = () => {
+      const r = spawnSync(process.execPath, [SCRIPT], { cwd: root, env: envWithPath(gitDir, { SESSION_KIT_CONFIG: file }), encoding: 'utf8', windowsHide: true, timeout: 20000 });
+      return trackCells(r.stdout)[0][2];
+    };
+    g('update-ref', 'refs/remotes/origin/develop', 'HEAD~1');
+    assert.equal(state(), '진행');
+    g('update-ref', 'refs/remotes/origin/develop', 'HEAD');
+    g('reset', '-q', '--hard', 'HEAD~1');
+    assert.equal(state(), '푸시됨');
+    writeFileSync(path.join(repo, '.git', 'refs', 'remotes', 'origin', 'develop'), `${'1'.repeat(40)}\n`); // 없는 커밋이라 레포의 상태를 읽지 못한다
+    assert.equal(state(), '?');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
 

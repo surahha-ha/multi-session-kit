@@ -17,6 +17,8 @@ const FILES = [
   ['skills/control-session/settings.mjs', '~/.claude/skills/control-session/settings.mjs', 'js'],
   ['skills/control-session/settings.test.mjs', '~/.claude/skills/control-session/settings.test.mjs', 'js'],
   ['skills/control-session/paths.mjs', '~/.claude/skills/control-session/paths.mjs', 'js'],
+  ['skills/control-session/track-state.mjs', '~/.claude/skills/control-session/track-state.mjs', 'js'],
+  ['skills/control-session/track-state.test.mjs', '~/.claude/skills/control-session/track-state.test.mjs', 'js'],
   ['skills/control-session/pair-status.mjs', '~/.claude/skills/control-session/pair-status.mjs', 'js'],
   ['skills/control-session/pair-status.test.mjs', '~/.claude/skills/control-session/pair-status.test.mjs', 'js'],
   ['skills/control-session/session-kit.config.example.json', '~/.claude/skills/control-session/session-kit.config.example.json', 'json'],

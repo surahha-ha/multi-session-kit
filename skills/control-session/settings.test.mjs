@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readWorkspaces, repoPaths, selectWorkspace, settingsPath, takeWorkspaceArg } from './settings.mjs';
+import { baseBranchOf, readWorkspaces, repoPaths, selectWorkspace, settingsPath, takeWorkspaceArg, tracksDir } from './settings.mjs';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'session-kit-settings-'));
 test.after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -64,6 +64,56 @@ test('readWorkspaces: 작업공간 값이 틀리면 작업공간 이름과 까�
   for (const [value, why] of cases) {
     assert.throws(() => read({ workspaces: { myapp: value } }), (e) => /workspace "myapp": /.test(e.message) && why.test(e.message), String(why));
   }
+});
+
+test('readWorkspaces: streams 는 id 와 title 이 있고 id 가 겹치지 않는 목록이다. 없어도 된다', () => {
+  const orders = { id: 'orders', title: '주문' };
+  for (const ok of [undefined, null, [], [orders], [orders, { id: 'ops', title: '주문' }]]) {
+    assert.doesNotThrow(() => read({ workspaces: { myapp: ws({ streams: ok }) } }), JSON.stringify(ok));
+  }
+  const cases = [
+    ['orders', /"streams" must be a list/],
+    [orders, /"streams" must be a list/],
+    [['orders'], /needs an "id"/],
+    [[null], /needs an "id"/],
+    [[{ title: '주문' }], /needs an "id"/],
+    [[{ id: 'my orders', title: '주문' }], /needs an "id"/],
+    [[{ id: 'orders(new)', title: '주문' }], /needs an "id"/],
+    [[{ id: 'orders' }], /stream "orders" needs a "title"/],
+    [[{ id: 'orders', title: ' ' }], /stream "orders" needs a "title"/],
+    [[orders, { id: 'orders', title: '결제' }], /two streams have the same "id"/],
+  ];
+  for (const [streams, why] of cases) {
+    assert.throws(() => read({ workspaces: { myapp: ws({ streams }) } }), (e) => /workspace "myapp": /.test(e.message) && why.test(e.message), JSON.stringify(streams));
+  }
+});
+
+test('readWorkspaces: deployBranches 는 글자 목록이다. 없어도 된다', () => {
+  for (const ok of [undefined, null, [], ['stage', 'production']]) {
+    assert.doesNotThrow(() => read({ workspaces: { myapp: ws({ deployBranches: ok }) } }), JSON.stringify(ok));
+  }
+  for (const bad of ['stage', { stage: true }, [1], ['stage', ''], [null]]) {
+    assert.throws(() => read({ workspaces: { myapp: ws({ deployBranches: bad }) } }), /workspace "myapp": "deployBranches" must be a list of branch names/, JSON.stringify(bad));
+  }
+});
+
+test('readWorkspaces: 작업공간 이름은 폴더 이름으로 쓸 수 있어야 한다', () => {
+  for (const ok of ['myapp', 'my app', '내 작업', 'a.b-c_1', 'console']) assert.doesNotThrow(() => read({ workspaces: { [ok]: ws() } }), ok);
+  for (const bad of ['', '.', '..', '../x', 'a/b', 'a\\b', 'C:', 'a*', 'a"b', 'x.', 'x ', ' x', '-x', 'a\nb', 'con', 'NUL', 'com1.x']) {
+    assert.throws(() => read({ workspaces: { [bad]: ws() } }), /used as a folder name/, JSON.stringify(bad));
+  }
+  assert.throws(() => read({ workspaces: { shop: ws(), Shop: ws() } }), /workspace "Shop": another name differs only in letter case/);
+});
+
+test('tracksDir: 설정 파일 옆 <작업공간>/tracks. SESSION_KIT_CONFIG 를 주면 진짜 홈을 가리키지 않는다', () => {
+  assert.equal(tracksDir('myapp', {}), path.join(os.homedir(), '.claude', 'session-kit', 'myapp', 'tracks'));
+  assert.equal(tracksDir('myapp', { SESSION_KIT_CONFIG: path.join(tmp, 'config.json') }), path.join(tmp, 'myapp', 'tracks'));
+});
+
+test('baseBranchOf: 설정한 기본 브랜치, 없으면 develop', () => {
+  assert.equal(baseBranchOf(ws({ baseBranch: 'main' })), 'main');
+  assert.equal(baseBranchOf(ws()), 'develop');
+  assert.equal(baseBranchOf(ws({ baseBranch: '' })), 'develop');
 });
 
 // ---- 고르기 ----

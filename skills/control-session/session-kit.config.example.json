@@ -9,6 +9,7 @@
       "homeRepo": "myapp-api",
       "baseBranch": "develop",
       "deployBranches": ["stage", "production"],
+      "streams": [{ "id": "orders", "title": "주문" }],
       "riskCommand": null
     },
     "personal": { "root": "C:/personal", "repos": [] }
