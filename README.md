@@ -156,7 +156,7 @@ refund same=Y OK
 
 트랙마다 결정 기록 파일이 하나 있습니다. 세션은 `decide.mjs` 로 질문(Q)과 결정(D)을 한 줄씩 덧붙입니다. 번호는 스크립트가 매깁니다.
 
-이 파일은 git 밖에 있습니다. 그래서 작업 창이 적은 질문을 관제 창이 바로 보고, 관제 창이 적은 결정을 작업 창이 바로 봅니다. 병합하기 전에 `decide.mjs export` 가 사본을 진행 파일에 옮깁니다. 결정은 그때 레포에 남습니다.
+이 파일은 git 밖에 있습니다. 그래서 작업 창이 적은 질문을 관제 창이 바로 보고, 관제 창이 적은 결정을 작업 창이 바로 봅니다. 알림 훅을 걸면 다른 창이 적은 기록이 작업 창의 다음 입력 때 대화에 들어옵니다. 병합하기 전에 `decide.mjs export` 가 사본을 진행 파일에 옮깁니다. 결정은 그때 레포에 남습니다.
 
 쓰는 법은 [DECISIONS.md](skills/control-session/DECISIONS.md) 에 있습니다.
 
@@ -179,7 +179,7 @@ refund same=Y OK
 1. 전제를 확인한다: Claude Code · git · Node.js. 선택: herdr · glab · graft.
 2. 작업공간 이름 · 폴더와 레포 이름을 정한다.
 3. 스킬 두 개를 `~/.claude/skills/` 에, 커맨드 두 개를 `~/.claude/commands/` 에 복사한다.
-4. `~/.claude/session-kit/config.json` 의 `workspaces` 에 폴더 · 레포 · 가닥을 적는다. MR 칸을 쓰면 `gitlab` 이나 `github` 중 하나를 적는다.
+4. `~/.claude/session-kit/config.json` 의 `workspaces` 에 폴더 · 레포 · 가닥을 적는다. MR 칸을 쓰면 `gitlab` 이나 `github` 중 하나를 적는다. 알림 훅은 `~/.claude/settings.json` 에 건다.
 5. 원본 폴더마다 `CLAUDE.local.md` 에 트랙 제안 절을 넣는다.
 6. (선택) 이어받기 명령 분기 · graft 대책을 넣는다.
 7. FE 원본 폴더에서 「세션 현황」이라고 말해 확인한다.
@@ -192,7 +192,7 @@ refund same=Y OK
 | - | - | - |
 | Claude Code | 예 | 모든 세션 |
 | git | 예 | 워크트리 · 현황판 |
-| Node.js | 예 | `pair-status.mjs` · `track-board.mjs` · `decide.mjs` · 유출 검사. 검증은 v24 에서 했다 |
+| Node.js | 예 | `pair-status.mjs` · `track-board.mjs` · `decide.mjs` · `new-decisions.mjs` · 유출 검사. 검증은 v24 에서 했다 |
 | herdr | 아니오 | 작업 세션 창을 자동으로 연다. 현황 칸을 띄운다. 없으면 `cd <워크트리>; claude` 한 줄을 받는다 |
 | glab | 아니오 | 현황 칸의 MR 칸을 GitLab 에서 읽는다. 없으면 MR 칸이 `?` 다. GitHub PR 은 glab 없이 읽는다 |
 | graft | 아니오 | 코드 색인 도구. 쓰면 워크트리마다 stamp 를 복사한다 |
@@ -221,6 +221,8 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 | `skills/control-session/my-turn.test.mjs` | 「내 차례」 테스트 |
 | `skills/control-session/decide.mjs` | 결정 기록에 질문과 결정을 적고, 사본을 진행 파일에 옮긴다 |
 | `skills/control-session/decide.test.mjs` | 결정 기록 테스트 |
+| `skills/control-session/new-decisions.mjs` | 알림 훅. 다른 창이 적은 질문과 결정을 그 트랙의 창에 한 번 알린다 |
+| `skills/control-session/new-decisions.test.mjs` | 알림 훅 테스트 |
 | `skills/control-session/pair-status.mjs` | 현황판 스크립트 |
 | `skills/control-session/pair-status.test.mjs` | 현황판 테스트 |
 | `skills/control-session/track-board.mjs` | 현황 칸 스크립트 |
@@ -249,8 +251,9 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 | 스크립트 | 하는 일 | 함께 고칠 자리 |
 | - | - | - |
 | `pair-status.mjs` | 현황 출력 | `SKILL.md` 「출력 읽는 법」 · 「플래그 코드」, `TRACK_BOARD.md` 「pair-status 출력의 세부」, 이 문서 「현황판은 무엇을 보여 주나요?」 |
-| `my-turn.mjs` | 「내 차례」와 결정 기록 읽기. 현황 · 현황 칸 · `decide.mjs` 가 쓴다 | `TRACK_BOARD.md` 「내 차례」, `TRACK_CLOSE.md` 「요구 대조」 |
-| `decide.mjs` | 결정 기록 쓰기와 표시 구역 | `DECISIONS.md`. 표시 구역의 줄을 바꾸면, `PROGRESS_TEMPLATE.md` · `PLAN_TEMPLATE.md` |
+| `my-turn.mjs` | 「내 차례」와 결정 기록 읽기. 현황 · 현황 칸 · `decide.mjs` · `new-decisions.mjs` 가 쓴다 | `TRACK_BOARD.md` 「내 차례」, `TRACK_CLOSE.md` 「요구 대조」 |
+| `decide.mjs` | 결정 기록 쓰기와 표시 구역. 적은 번호를 본 기록 파일에도 남긴다 | `DECISIONS.md`. 표시 구역의 줄을 바꾸면, `PROGRESS_TEMPLATE.md` · `PLAN_TEMPLATE.md` |
+| `new-decisions.mjs` | 알림 훅과 본 기록 파일. `decide.mjs` 도 쓴다 | `INSTALL.md` 「알림 훅을 건다」, `DECISIONS.md` 「명령」. 알림의 첫 줄을 바꾸면, `work-session/SKILL.md` 「결정 기록」 |
 | `track-state.mjs` | 상태 판정. 현황 칸과 `decide.mjs` 도 쓴다 | `SKILL.md` 「상태 줄」, `TRACK_BOARD.md` 「상태」, `TRACK_CLOSE.md` 「병합 확인」 |
 | `track-board.mjs` | 현황 칸 | `TRACK_BOARD.md` |
 | `settings.mjs` | 설정 읽기와 작업공간 고르기 | `INSTALL.md` 「4. 설정 파일을 만든다」. 세션이 읽는 키이면, `SKILL.md` 「세션이 읽는 키」 |
@@ -285,5 +288,6 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 - v2 로 바꾸는 중이다. 설계와 순서는 [docs/design-v2.md](docs/design-v2.md) 에 있다.
   - 반영했다(1~3단계): 새 설정 꼴 · 레포 수 0개부터 여러 개까지 · 스킬 문서 나눔 · 유출 검사.
   - 반영했다(4~5단계): 트랙 종류 · 가닥 · git 에서 읽는 상태 · 요구 대조 · 결정 기록 · 「내 차례」.
-  - 아직 없다: 알림 훅 · 플러그인.
+  - 반영했다(6단계): 새 결정 알림 훅.
+  - 아직 없다: 플러그인.
 - 숫자(git 명령 약 22회 · 새 세션 약 88k 토큰)는 원래 환경의 실측값이다. 환경마다 다르다.

@@ -161,7 +161,7 @@ refund same=Y OK
 
 트랙마다 결정 기록 파일이 하나 있습니다. 세션은 `decide.mjs` 로 질문(Q)과 결정(D)을 한 줄씩 덧붙입니다. 번호는 스크립트가 매깁니다.
 
-이 파일은 git 밖에 있습니다. 그래서 작업 창이 적은 질문을 관제 창이 바로 보고, 관제 창이 적은 결정을 작업 창이 바로 봅니다. 병합하기 전에 `decide.mjs export` 가 사본을 진행 파일에 옮깁니다. 결정은 그때 레포에 남습니다.
+이 파일은 git 밖에 있습니다. 그래서 작업 창이 적은 질문을 관제 창이 바로 보고, 관제 창이 적은 결정을 작업 창이 바로 봅니다. 알림 훅을 걸면 다른 창이 적은 기록이 작업 창의 다음 입력 때 대화에 들어옵니다. 병합하기 전에 `decide.mjs export` 가 사본을 진행 파일에 옮깁니다. 결정은 그때 레포에 남습니다.
 
 쓰는 법은 [DECISIONS.md](skills/control-session/DECISIONS.md) 에 있습니다.
 
@@ -184,7 +184,7 @@ refund same=Y OK
 1. 전제를 확인한다: Claude Code · git · Node.js. 선택: herdr · glab · graft.
 2. 작업공간 이름 · 폴더와 레포 이름을 정한다.
 3. 스킬 두 개를 `~/.claude/skills/` 에, 커맨드 두 개를 `~/.claude/commands/` 에 복사한다.
-4. `~/.claude/session-kit/config.json` 의 `workspaces` 에 폴더 · 레포 · 가닥을 적는다. MR 칸을 쓰면 `gitlab` 이나 `github` 중 하나를 적는다.
+4. `~/.claude/session-kit/config.json` 의 `workspaces` 에 폴더 · 레포 · 가닥을 적는다. MR 칸을 쓰면 `gitlab` 이나 `github` 중 하나를 적는다. 알림 훅은 `~/.claude/settings.json` 에 건다.
 5. 원본 폴더마다 `CLAUDE.local.md` 에 트랙 제안 절을 넣는다.
 6. (선택) 이어받기 명령 분기 · graft 대책을 넣는다.
 7. FE 원본 폴더에서 「세션 현황」이라고 말해 확인한다.
@@ -197,7 +197,7 @@ refund same=Y OK
 | - | - | - |
 | Claude Code | 예 | 모든 세션 |
 | git | 예 | 워크트리 · 현황판 |
-| Node.js | 예 | `pair-status.mjs` · `track-board.mjs` · `decide.mjs` · 유출 검사. 검증은 v24 에서 했다 |
+| Node.js | 예 | `pair-status.mjs` · `track-board.mjs` · `decide.mjs` · `new-decisions.mjs` · 유출 검사. 검증은 v24 에서 했다 |
 | herdr | 아니오 | 작업 세션 창을 자동으로 연다. 현황 칸을 띄운다. 없으면 `cd <워크트리>; claude` 한 줄을 받는다 |
 | glab | 아니오 | 현황 칸의 MR 칸을 GitLab 에서 읽는다. 없으면 MR 칸이 `?` 다. GitHub PR 은 glab 없이 읽는다 |
 | graft | 아니오 | 코드 색인 도구. 쓰면 워크트리마다 stamp 를 복사한다 |
@@ -226,6 +226,8 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 | `skills/control-session/my-turn.test.mjs` | 「내 차례」 테스트 |
 | `skills/control-session/decide.mjs` | 결정 기록에 질문과 결정을 적고, 사본을 진행 파일에 옮긴다 |
 | `skills/control-session/decide.test.mjs` | 결정 기록 테스트 |
+| `skills/control-session/new-decisions.mjs` | 알림 훅. 다른 창이 적은 질문과 결정을 그 트랙의 창에 한 번 알린다 |
+| `skills/control-session/new-decisions.test.mjs` | 알림 훅 테스트 |
 | `skills/control-session/pair-status.mjs` | 현황판 스크립트 |
 | `skills/control-session/pair-status.test.mjs` | 현황판 테스트 |
 | `skills/control-session/track-board.mjs` | 현황 칸 스크립트 |
@@ -254,8 +256,9 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 | 스크립트 | 하는 일 | 함께 고칠 자리 |
 | - | - | - |
 | `pair-status.mjs` | 현황 출력 | `SKILL.md` 「출력 읽는 법」 · 「플래그 코드」, `TRACK_BOARD.md` 「pair-status 출력의 세부」, 이 문서 「현황판은 무엇을 보여 주나요?」 |
-| `my-turn.mjs` | 「내 차례」와 결정 기록 읽기. 현황 · 현황 칸 · `decide.mjs` 가 쓴다 | `TRACK_BOARD.md` 「내 차례」, `TRACK_CLOSE.md` 「요구 대조」 |
-| `decide.mjs` | 결정 기록 쓰기와 표시 구역 | `DECISIONS.md`. 표시 구역의 줄을 바꾸면, `PROGRESS_TEMPLATE.md` · `PLAN_TEMPLATE.md` |
+| `my-turn.mjs` | 「내 차례」와 결정 기록 읽기. 현황 · 현황 칸 · `decide.mjs` · `new-decisions.mjs` 가 쓴다 | `TRACK_BOARD.md` 「내 차례」, `TRACK_CLOSE.md` 「요구 대조」 |
+| `decide.mjs` | 결정 기록 쓰기와 표시 구역. 적은 번호를 본 기록 파일에도 남긴다 | `DECISIONS.md`. 표시 구역의 줄을 바꾸면, `PROGRESS_TEMPLATE.md` · `PLAN_TEMPLATE.md` |
+| `new-decisions.mjs` | 알림 훅과 본 기록 파일. `decide.mjs` 도 쓴다 | `INSTALL.md` 「알림 훅을 건다」, `DECISIONS.md` 「명령」. 알림의 첫 줄을 바꾸면, `work-session/SKILL.md` 「결정 기록」 |
 | `track-state.mjs` | 상태 판정. 현황 칸과 `decide.mjs` 도 쓴다 | `SKILL.md` 「상태 줄」, `TRACK_BOARD.md` 「상태」, `TRACK_CLOSE.md` 「병합 확인」 |
 | `track-board.mjs` | 현황 칸 | `TRACK_BOARD.md` |
 | `settings.mjs` | 설정 읽기와 작업공간 고르기 | `INSTALL.md` 「4. 설정 파일을 만든다」. 세션이 읽는 키이면, `SKILL.md` 「세션이 읽는 키」 |
@@ -290,7 +293,8 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 - v2 로 바꾸는 중이다. 설계와 순서는 [docs/design-v2.md](docs/design-v2.md) 에 있다.
   - 반영했다(1~3단계): 새 설정 꼴 · 레포 수 0개부터 여러 개까지 · 스킬 문서 나눔 · 유출 검사.
   - 반영했다(4~5단계): 트랙 종류 · 가닥 · git 에서 읽는 상태 · 요구 대조 · 결정 기록 · 「내 차례」.
-  - 아직 없다: 알림 훅 · 플러그인.
+  - 반영했다(6단계): 새 결정 알림 훅.
+  - 아직 없다: 플러그인.
 - 숫자(git 명령 약 22회 · 새 세션 약 88k 토큰)는 원래 환경의 실측값이다. 환경마다 다르다.
 
 ## 설치 절차
@@ -357,6 +361,8 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 | `skills/control-session/my-turn.test.mjs` | `~/.claude/skills/control-session/my-turn.test.mjs` | 예 |
 | `skills/control-session/decide.mjs` | `~/.claude/skills/control-session/decide.mjs` | 예 |
 | `skills/control-session/decide.test.mjs` | `~/.claude/skills/control-session/decide.test.mjs` | 예 |
+| `skills/control-session/new-decisions.mjs` | `~/.claude/skills/control-session/new-decisions.mjs` | 예 |
+| `skills/control-session/new-decisions.test.mjs` | `~/.claude/skills/control-session/new-decisions.test.mjs` | 예 |
 | `skills/control-session/pair-status.mjs` | `~/.claude/skills/control-session/pair-status.mjs` | 예 |
 | `skills/control-session/pair-status.test.mjs` | `~/.claude/skills/control-session/pair-status.test.mjs` | 예 |
 | `skills/control-session/session-kit.config.example.json` | `~/.claude/skills/control-session/session-kit.config.example.json` | 예 |
@@ -449,7 +455,7 @@ v1 을 쓰고 있었으면, 아래 「옛 설정에서 옮긴다」를 함께 �
      - 첫 줄이 `ERROR:` 이면, 설정이 틀렸거나 지금 폴더가 작업공간 밖이다.
 6. 테스트를 1회 실행한다.
    ```
-   node --test ~/.claude/skills/control-session/pair-status.test.mjs ~/.claude/skills/control-session/track-board.test.mjs ~/.claude/skills/control-session/settings.test.mjs ~/.claude/skills/control-session/track-state.test.mjs ~/.claude/skills/control-session/my-turn.test.mjs ~/.claude/skills/control-session/decide.test.mjs
+   node --test ~/.claude/skills/control-session/pair-status.test.mjs ~/.claude/skills/control-session/track-board.test.mjs ~/.claude/skills/control-session/settings.test.mjs ~/.claude/skills/control-session/track-state.test.mjs ~/.claude/skills/control-session/my-turn.test.mjs ~/.claude/skills/control-session/decide.test.mjs ~/.claude/skills/control-session/new-decisions.test.mjs
    ```
    - 종료코드 0 이고 `fail 0` 이면, 통과다.
    - 출력을 파이프로 넘기지 않는다. 종료코드가 가려진다.
@@ -464,6 +470,32 @@ v1 을 쓰고 있었으면, 아래 「옛 설정에서 옮긴다」를 함께 �
 
 - 설정 파일을 다른 자리에 두려면, 환경 변수 `SESSION_KIT_CONFIG` 에 그 경로를 준다.
   - 모든 트랙의 결정 기록과 워크트리 없는 트랙의 진행 파일은 설정 파일 옆 `<작업공간>/tracks/` 에 있다. 그 폴더도 함께 옮긴다.
+
+#### 알림 훅을 건다
+
+이 훅은 다른 창이 적은 질문과 결정을 그 트랙의 창에 알린다. 창에 입력이 있을 때 한 번 알린다.
+
+1. `~/.claude/settings.json` 을 2단계의 백업 폴더로 복사한다. 파일이 없으면, 새로 만든다.
+2. `hooks.UserPromptSubmit` 에 아래 항목을 더한다.
+   ```json
+   {
+     "hooks": {
+       "UserPromptSubmit": [
+         { "hooks": [{ "type": "command", "command": "node", "args": ["<HOME>/.claude/skills/control-session/new-decisions.mjs"], "timeout": 10 }] }
+       ]
+     }
+   }
+   ```
+   - `<HOME>` 은 홈 폴더의 절대 경로다. `~` 를 쓰지 않는다. 왜: `args` 를 쓰면 셸을 거치지 않아 `~` 가 풀리지 않는다.
+   - `hooks` 나 `UserPromptSubmit` 이 이미 있으면, 그 안에 더한다. 이미 있는 항목은 지우지 않는다.
+   - 이 훅이 이미 걸려 있으면, 다시 더하지 않는다. 항목 하나가 모든 작업공간을 맡는다.
+   - 자동 모드에서 Claude 가 이 파일을 고치지 못하면, 사용자에게 붙여 넣을 내용을 보인다.
+3. 사용자가 워크트리 폴더에서 새 창을 열고 한 번 입력한다. 워크트리가 아직 없으면, 첫 트랙을 연 뒤에 한다.
+4. 설정 파일 옆 `<작업공간>/seen/` 을 본다.
+   - 새 파일에 `"how":"start"` 가 든 줄이 있으면, 통과다.
+   - 파일이 없으면, `claude --debug` 로 창을 다시 열고 한 번 입력한다. `~/.claude/debug/<세션 id>.txt` 에서 훅의 오류를 읽는다.
+
+- 새로 연 창에는 바로 적용된다. 이미 열린 창에 적용되지 않으면, 그 창을 다시 연다.
 
 #### 옛 설정에서 옮긴다
 
@@ -558,16 +590,20 @@ graft 를 쓰지 않으면, 이 단계를 건너뛴다.
 
 ### 9. 되돌린다
 
-1. 3단계에서 복사한 파일(스킬 · 커맨드)과 4단계 설정 파일을 지운다.
+1. 알림 훅을 걸었으면, `~/.claude/settings.json` 에서 그 훅 항목만 지운다.
+   - 왜: 파일을 먼저 지우면, 남은 훅 항목이 없는 파일을 부른다.
+2. 3단계에서 복사한 파일(스킬 · 커맨드)과 4단계 설정 파일을 지운다.
    - 현황 칸이 떠 있으면, 먼저 그 칸에서 Ctrl+C 로 끈다.
    - 설정 파일에 다른 작업공간이 있으면, 이번에 더한 항목만 지운다.
    - `~/.claude/session-kit/denylist.txt` 는 지우지 않는다. 아래 유출 검사가 쓴다.
    - `~/.claude/session-kit/<작업공간>/tracks/` 는 지우지 않는다. 모든 트랙의 결정 기록과 협의 · 단발 트랙의 진행 파일이 있다.
-2. 2단계 백업이 있으면, 원래 자리로 복사한다.
-3. 원본 폴더마다 `CLAUDE.local.md` 에서 `## 트랙 제안` 절을 지운다.
-4. 6단계를 했으면, 이어받기 명령에서 「워크트리 분기」 절을 지운다.
-5. 5 · 7단계에서 `.git/info/exclude` 에 더한 줄을 지운다.
-6. 새 세션을 열어 「세션 현황」에 스킬이 불리지 않는지 확인한다.
+   - `~/.claude/session-kit/<작업공간>/seen/` 은 지워도 된다. 알림 훅이 창마다 본 기록을 적은 파일이다.
+3. 2단계 백업이 있으면, 원래 자리로 복사한다.
+   - `~/.claude/settings.json` 은 복사하지 않는다. 왜: 백업한 뒤에 바꾼 다른 설정이 사라진다.
+4. 원본 폴더마다 `CLAUDE.local.md` 에서 `## 트랙 제안` 절을 지운다.
+5. 6단계를 했으면, 이어받기 명령에서 「워크트리 분기」 절을 지운다.
+6. 5 · 7단계에서 `.git/info/exclude` 에 더한 줄을 지운다.
+7. 새 세션을 열어 「세션 현황」에 스킬이 불리지 않는지 확인한다.
 
 - 이 절차는 워크트리 · 브랜치 · 진행 파일을 지우지 않는다. 그것들은 사용자가 정한다.
 
@@ -2015,8 +2051,11 @@ node ~/.claude/skills/control-session/decide.mjs export <트랙>
   - 협의 트랙에서 상대의 답을 기다리는 행은 `진행` 이다. 기다리는 것이 그 트랙의 일이다.
   - 질문 본문을 진행 파일에 옮겨 적지 않는다.
   - 답이 오면, 두 칸을 고친다.
-- 다른 창이 맡은 트랙의 답을 적었으면, 그 창에 알려 달라고 사용자에게 말한다.
-  - 왜: 새 기록을 창에 알리는 훅은 아직 없다. 막힌 창은 답이 온 것을 모른다.
+- 다른 창이 맡은 트랙의 답을 적으면, 그 창은 다음 입력 때 알림 훅으로 받는다.
+  - 그 창이 답을 기다리며 멈춰 있으면, 그 창에 아무 말이나 입력해 달라고 사용자에게 말한다. 예: 「이어서 진행」.
+    - 왜: 훅은 입력이 있을 때만 돈다. 멈춘 창은 답이 온 것을 모른다.
+  - 훅을 걸지 않은 환경이면, 그 창에 답을 알려 달라고 사용자에게 말한다.
+  - 훅은 창마다 본 기록을 `<기록 폴더>` 옆의 `seen/` 에 적는다. 이 파일은 지워도 된다.
 - 태스크 표에 `D<번호>` 로 시작하는 막힘 행을 새로 만들지 않는다. `ask` 를 쓴다.
   - 그런 행이 이미 있는 옛 진행 파일은 그대로 둔다. 현황이 「결정 대기」로 센다.
   - 옛 결정 표가 있는 기획 문서는 예외다. [PLAN_TRACK.md](../work-session/PLAN_TRACK.md) 「결정 대기」 절을 따른다.
@@ -5456,6 +5495,7 @@ test('sideFlags + rowFlags: DECIDE when any parsed file has decide > 0, after BL
 import { appendFile, mkdir, open, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { addRecord, decisionsOf, openQuestions, parseDecisions, recordLine, recordNotes } from './my-turn.mjs';
+import { markSeen } from './new-decisions.mjs';
 import { DECISIONS_END, namesIn, pairWorktrees, parseWorktreePorcelain, PROGRESS_END, readPlans, readProgress } from './pair-status.mjs';
 import { isDirectRun, isInside } from './paths.mjs';
 import { loadWorkspace, repoPaths, takeArg, takeWorkspaceArg, tracksDir } from './settings.mjs';
@@ -5786,6 +5826,15 @@ async function exportRecords(place, file, failed) {
   return [...out, `결정 ${decisions.length} (대체됨 ${decisions.filter((d) => d.replacedBy).length}) · 열린 질문 ${openQuestions(log).length}`];
 }
 
+/** 이 세션이 적은 기록을 본 것으로 적는다. 알림 훅이 되돌려 보이지 않게 한다. 실패해도 자기 기록이 한 번 보일 뿐이라 넘어간다. */
+function markOwn(workspaceName, track, id) {
+  const session = process.env.CLAUDE_CODE_SESSION_ID;
+  if (!session) return;
+  try {
+    markSeen({ workspaceName, session, track, how: 'own', ids: [id] });
+  } catch { /* 기록은 이미 적었다 */ }
+}
+
 async function main() {
   const { name, rest } = takeWorkspaceArg(process.argv.slice(2));
   const args = parseArgs(rest);
@@ -5802,7 +5851,9 @@ async function main() {
   if (args.command === 'export') return withLock(file, () => exportRecords(place, file, failed), LOCK_WAIT_MS);
   // 진행 파일을 하나로 정하지 못하거나 읽지 못하면(error) 막지 않는다. 결정을 못 적는 것이 더 나쁘고, 그때는 export 가 거절한다
   const checkFirst = async () => refuseClosed((await planDocs(place, [])).plans, file);
-  return [doneLine(await appendRecord(file, args, LOCK_WAIT_MS, checkFirst), file)];
+  const record = await appendRecord(file, args, LOCK_WAIT_MS, checkFirst);
+  markOwn(workspace.name, args.track, record.id);
+  return [doneLine(record, file)];
 }
 
 if (isDirectRun(import.meta.url)) {
@@ -5856,7 +5907,7 @@ function makeShop(sides = {}) {
   writeFileSync(config, JSON.stringify({ workspaces: { shop: { root, repos: Object.entries(sides).map(([side, name]) => ({ name, side })) } } }));
   const tracks = path.join(root, 'shop', 'tracks');
   const runWith = ({ env = {}, node = [] }, ...args) => {
-    const r = spawnSync(process.execPath, [...node, SCRIPT, ...args], { cwd: root, env: { ...process.env, SESSION_KIT_CONFIG: config, ...env }, encoding: 'utf8', windowsHide: true });
+    const r = spawnSync(process.execPath, [...node, SCRIPT, ...args], { cwd: root, env: { ...process.env, CLAUDE_CODE_SESSION_ID: undefined, SESSION_KIT_CONFIG: config, ...env }, encoding: 'utf8', windowsHide: true });
     return { out: r.stdout, rc: r.status, err: r.stderr };
   };
   return {
@@ -6006,6 +6057,22 @@ test('실행: 결정 기록을 읽지 못하면 줄 번호를 알리고 이어 �
   refuses(shop, ['add', 'cart', 'x'], /cart\.decisions\.md: 3번째 줄: /);
   write(shop.file, '# x\n\n- Q1 · 2026-01-02 09:00 — 쓰다가 멈');
   refuses(shop, ['add', 'cart', 'x'], /3번째 줄: 줄바꿈으로 끝나지 않는다/);
+});
+
+test('실행: 본 기록 파일을 쓰지 못해도 적기는 성공하고 출력이 같다', () => {
+  const said = [['ask', 'cart', '여러 장?'], ['answer', 'cart', 'Q1', '한 장만'], ['add', 'cart', '결제 화면']];
+  const results = [{}, { CLAUDE_CODE_SESSION_ID: 'window-a' }, { CLAUDE_CODE_SESSION_ID: '../x' }].map((env, i) => {
+    const shop = cartShop();
+    const seen = path.join(shop.root, 'shop', 'seen');
+    if (i > 0) write(seen, '폴더 자리의 파일');
+    const outs = said.map((args) => shop.runWith({ env }, ...args));
+    if (i > 0) assert.equal(readFileSync(seen, 'utf8'), '폴더 자리의 파일');
+    else assert.equal(existsSync(seen), false); // 세션 밖에서 돌리면 본 기록을 만들지 않는다
+    assert.deepEqual(linesOf(shop.file).slice(4), ['- Q1 · AT — 여러 장?', '- D1 · AT · Q1 의 답 — 한 장만', '- D2 · AT — 결제 화면', '']);
+    return outs.map((r) => ({ ...r, out: r.out.replace(shop.file, '<파일>') }));
+  });
+  const expected = ['Q1: 여러 장?', 'D1 (Q1 의 답): 한 장만', 'D2: 결제 화면'].map((s) => ({ out: `${s} → <파일>\n`, rc: 0, err: '' }));
+  assert.deepEqual(results, [expected, expected, expected]);
 });
 
 // ---- 트랙 이름 ----
@@ -6440,6 +6507,467 @@ test('실행: 기획 트랙은 기획 문서의 구역도 고친다. 코드 트�
   assert.equal(shop.run('export', 'plan-search').rc, 0);
 });
 ````
+
+### `skills/control-session/new-decisions.mjs`
+
+설치 자리: ~/.claude/skills/control-session/new-decisions.mjs
+
+```js
+#!/usr/bin/env node
+// UserPromptSubmit 훅: 지금 폴더의 트랙에 이 세션이 못 본 결정 기록이 있으면 그것만 출력한다. 출력은 대화에 들어간다.
+// 어떤 오류가 나도 종료코드 0 이다. 2 는 사용자의 입력을 막는다. 까닭은 표준 오류에 쓴다.
+// 입력할 때마다 돈다. 느려지지 않게 git 프로세스를 띄우지 않고 .git 파일을 읽는다.
+import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { parseDecisions, recordLine } from './my-turn.mjs';
+import { DECISIONS_END, suffixOf } from './pair-status.mjs';
+import { isDirectRun, realOf } from './paths.mjs';
+import { readWorkspaces, repoPaths, selectWorkspace, tracksDir } from './settings.mjs';
+import { localMinute } from './track-state.mjs';
+
+const MAX_SHOWN = 10;
+
+// ---- 본 기록 ----
+
+/** 세션이 본 번호를 적는 파일. 세션 id 가 파일 이름이므로 경로 기호가 든 값은 거절한다. */
+function seenFile(workspaceName, session) {
+  if (typeof session !== 'string' || !/^[A-Za-z0-9-]+$/.test(session)) throw new Error(`세션 id 의 꼴이 아니다: ${JSON.stringify(session)}`);
+  return path.join(path.dirname(tracksDir(workspaceName)), 'seen', `${session}.jsonl`);
+}
+
+/** 이 세션이 그 트랙에서 본 것 -> { ids: 번호의 Set, started: 훅이 돈 적이 있다 }. 읽지 못하면 못 본 것으로 친다. 놓치는 것보다 한 번 더 보이는 것이 낫다. */
+function readSeen(file, track) {
+  const seen = { ids: new Set(), started: false };
+  let text = '';
+  try {
+    text = readFileSync(file, 'utf8');
+  } catch { /* 아직 없거나 읽지 못한다 */ }
+  for (const line of text.split('\n')) {
+    try {
+      const entry = JSON.parse(line);
+      if (entry.track !== track) continue;
+      for (const id of entry.ids) seen.ids.add(id);
+      if (entry.how === 'start') seen.started = true;
+    } catch { /* 읽지 못하는 줄은 건너뛴다 */ }
+  }
+  return seen;
+}
+
+/** 본 번호를 한 줄 덧붙인다. how: start(이 트랙의 첫 실행) · new(그 뒤에 훅이 전함) · own(이 세션이 적음). */
+export function markSeen({ workspaceName, session, track, how, ids }) {
+  const file = seenFile(workspaceName, session);
+  mkdirSync(path.dirname(file), { recursive: true });
+  appendFileSync(file, `${JSON.stringify({ at: localMinute(new Date()), track, how, ids })}\n`);
+}
+
+// ---- 트랙 찾기 ----
+
+/** folder 를 담은 워크트리 -> { dir, origin: 원본 레포 폴더 }. 원본 레포 안이거나 git 밖이면 null. */
+function worktreeOf(folder) {
+  for (let dir = realOf(folder); ; dir = path.dirname(dir)) {
+    const dotGit = path.join(dir, '.git');
+    const stat = statSync(dotGit, { throwIfNoEntry: false });
+    if (stat) {
+      const target = stat.isFile() && /^gitdir: (.+)/.exec(readFileSync(dotGit, 'utf8'))?.[1].trim();
+      if (!target) return null;
+      const gitDir = path.resolve(dir, target); // <원본>/.git/worktrees/<이름>
+      const list = path.dirname(gitDir);
+      if (path.basename(list) !== 'worktrees' || path.basename(path.dirname(list)) !== '.git') return null; // 서브모듈
+      // git worktree list 는 여기에 적힌 경로를 보인다. 입력의 대소문자가 달라도 decide.mjs 와 같은 이름이 된다
+      const listed = path.resolve(gitDir, readFileSync(path.join(gitDir, 'gitdir'), 'utf8').trim());
+      return { dir: path.dirname(listed), origin: path.dirname(path.dirname(list)) };
+    }
+    if (path.dirname(dir) === dir) return null;
+  }
+}
+
+/** folder 의 트랙 -> { track, workspaceName }, 트랙이 아니면 null. */
+function trackAt(folder, workspaces) {
+  const worktree = worktreeOf(folder);
+  if (!worktree) return null;
+  const workspace = selectWorkspace(workspaces, { cwd: worktree.dir });
+  const origin = realOf(worktree.origin);
+  if (!Object.values(repoPaths(workspace)).some((repo) => path.relative(realOf(repo), origin) === '')) return null;
+  const track = suffixOf(worktree.dir, path.basename(origin));
+  return track === '' ? null : { track, workspaceName: workspace.name };
+}
+
+/** folders 를 차례로 보고 처음 찾은 트랙, 없으면 null. 한 폴더의 오류가 다음 폴더를 막지 않는다. */
+function findTrack(folders, workspaces) {
+  let failed = null;
+  for (const folder of folders.filter(Boolean)) {
+    try {
+      const found = trackAt(folder, workspaces);
+      if (found) return found;
+    } catch (err) {
+      failed = err;
+    }
+  }
+  if (failed) throw failed;
+  return null;
+}
+
+// ---- 알리기 ----
+
+/** 트랙의 결정 기록 -> Map, 파일이 없으면 빈 Map. 마지막 줄바꿈 뒤는 다른 프로세스가 쓰는 중인 줄이라 버린다. */
+function readLog(file) {
+  let text = '';
+  try {
+    text = readFileSync(file, 'utf8');
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+  }
+  return parseDecisions(`${text.slice(0, Math.max(0, text.lastIndexOf('\n')))}\n`);
+}
+
+/** 못 본 기록 -> 출력할 줄들. 이미 답한 질문과 대체된 결정은 뺀다. 남는 것이 없으면 []. */
+function noticeLines(log, unseen, track, file) {
+  const live = unseen.filter((r) => !r.answeredBy && !r.replacedBy);
+  if (live.length === 0) return [];
+  const cut = Math.max(0, live.length - MAX_SHOWN);
+  return [
+    `결정 기록 · 트랙 ${track} · 이 창이 못 본 기록 ${live.length}개 — ${file.split(path.sep).join('/')}`,
+    ...(cut > 0 ? [`앞의 ${cut}개는 줄였다. 위 파일에 있다`] : []),
+    ...live.slice(cut).map((r) => recordLine(r) + (r.answers ? ` (${r.answers}: ${log.get(r.answers).text})` : '')),
+  ];
+}
+
+function main() {
+  const input = JSON.parse(readFileSync(0, 'utf8'));
+  if (input.agent_id) return; // 서브에이전트는 부모와 세션 id 가 같다. 여기서 본 것으로 적으면 부모 창이 놓친다
+  const found = findTrack([process.env.CLAUDE_PROJECT_DIR, input.cwd], readWorkspaces());
+  if (!found) return;
+  const { track, workspaceName } = found;
+  const session = input.session_id;
+  const seen = readSeen(seenFile(workspaceName, session), track);
+  const file = path.join(tracksDir(workspaceName), track + DECISIONS_END);
+  const log = readLog(file);
+  const unseen = [...log.values()].filter((r) => !seen.ids.has(r.id));
+  if (unseen.length === 0 && seen.started) return;
+  const lines = noticeLines(log, unseen, track, file);
+  // 출력한 뒤에 적는다. 먼저 적고 출력이 실패하면 그 결정을 놓친다. writeFileSync 는 실패하면 바로 오류를 낸다
+  if (lines.length > 0) writeFileSync(1, `${lines.join('\n')}\n`);
+  markSeen({ workspaceName, session, track, how: seen.started ? 'new' : 'start', ids: unseen.map((r) => r.id) });
+}
+
+if (isDirectRun(import.meta.url)) {
+  try {
+    main();
+  } catch (err) {
+    console.error(`new-decisions: ${err.message.replace(/\s+/g, ' ')}`);
+  }
+}
+```
+
+### `skills/control-session/new-decisions.test.mjs`
+
+설치 자리: ~/.claude/skills/control-session/new-decisions.test.mjs
+
+```js
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { appendFileSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// 기대값은 docs/design-v2.md 「3. 새 결정 알림」에서 쓴다. 진짜 git 워크트리에서 훅과 decide.mjs 를 프로세스로 띄운다.
+
+const HOOK = fileURLToPath(new URL('./new-decisions.mjs', import.meta.url));
+const DECIDE = fileURLToPath(new URL('./decide.mjs', import.meta.url));
+
+const tmp = mkdtempSync(path.join(os.tmpdir(), 'new-decisions-'));
+test.after(() => rmSync(tmp, { recursive: true, force: true }));
+
+const gitIn = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args],
+  { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+
+function makeRepo(dir) {
+  mkdirSync(dir, { recursive: true });
+  gitIn(dir, 'init', '-q', '-b', 'develop');
+  gitIn(dir, 'commit', '-q', '--allow-empty', '--no-verify', '-m', 'init');
+  return dir;
+}
+
+function makeWorktree(repo, dir) {
+  gitIn(repo, 'worktree', 'add', '-q', '-b', `feat/${path.basename(dir)}`, dir);
+  return dir;
+}
+
+// 레포와 워크트리는 모든 시험이 함께 쓴다. 기록 폴더는 시험마다 따로다.
+const ROOT = path.join(tmp, 'ws');
+const REPO = makeRepo(path.join(ROOT, 'shop-web'));
+const CART = makeWorktree(REPO, path.join(ROOT, 'shop-web-cart'));
+const ODD = makeWorktree(REPO, path.join(ROOT, 'pay-again')); // `shop-web-` 로 시작하지 않는다
+
+let made = 0;
+/** 기록 폴더가 빈 작업공간 shop. */
+function makeShop() {
+  const home = path.join(tmp, `home${made += 1}`);
+  mkdirSync(path.join(home, 'shop', 'tracks'), { recursive: true });
+  const config = path.join(home, 'config.json');
+  writeFileSync(config, JSON.stringify({ workspaces: { shop: { root: ROOT, repos: [{ name: 'shop-web', side: 'web' }] } } }));
+  const env = (session, project) => ({ ...process.env, SESSION_KIT_CONFIG: config, CLAUDE_CODE_SESSION_ID: session, CLAUDE_PROJECT_DIR: project });
+  const file = path.join(home, 'shop', 'tracks', 'cart.decisions.md');
+  const seenAt = (session) => path.join(home, 'shop', 'seen', `${session}.jsonl`);
+
+  /** 창 session 에 사용자가 입력한다 -> { out, rc, err }. raw: 표준 입력 그대로. stdout: 표준 출력으로 줄 파일 번호. */
+  const prompt = (session, { project = CART, cwd = project, input = {}, raw, stdout = 'pipe' } = {}) => {
+    const stdin = raw ?? JSON.stringify({ session_id: session, transcript_path: 'x', cwd, permission_mode: 'default', hook_event_name: 'UserPromptSubmit', prompt: '이어서', ...input });
+    const r = spawnSync(process.execPath, [HOOK], { cwd: tmp, env: env(undefined, project), input: stdin, stdio: ['pipe', stdout, 'pipe'], encoding: 'utf8', windowsHide: true });
+    return { out: r.stdout, rc: r.status, err: r.stderr };
+  };
+  return {
+    home,
+    config,
+    file,
+    seenAt,
+    prompt,
+    /** 창 session 이 decide.mjs 를 돌린다. */
+    decide: (session, ...args) => {
+      const r = spawnSync(process.execPath, [DECIDE, ...args], { cwd: ROOT, env: env(session), encoding: 'utf8', windowsHide: true });
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+    },
+    /** 결정 기록에 줄을 그대로 덧붙인다. */
+    record: (...lines) => appendFileSync(file, lines.map((l) => `${l}\n`).join('')),
+    /** 입력 한 번에 보인 기록의 번호들. */
+    shown: (session, options) => {
+      const { out, rc, err } = prompt(session, options);
+      assert.deepEqual([rc, err], [0, '']);
+      return [...out.matchAll(/^- ([QD]\d+) /gm)].map((m) => m[1]);
+    },
+    /** 본 기록 파일의 줄들 -> [[트랙, 까닭, ...번호]]. */
+    seen: (session) => readFileSync(seenAt(session), 'utf8').trimEnd().split('\n').map((l) => JSON.parse(l)).map((e) => [e.track, e.how, ...e.ids]),
+  };
+}
+
+// ---- 한 번만 보인다 ----
+
+test('다른 창이 적은 결정은 다음 입력에 한 번만 보인다', () => {
+  const shop = makeShop();
+  assert.deepEqual(shop.shown('a'), []);
+  shop.decide('b', 'add', 'cart', '쿠폰 칸은 장바구니에 둔다');
+  const { out, rc } = shop.prompt('a');
+  assert.equal(rc, 0);
+  assert.match(out, /^- D1 · .* — 쿠폰 칸은 장바구니에 둔다$/m);
+  assert.deepEqual(shop.prompt('a'), { out: '', rc: 0, err: '' });
+  assert.deepEqual(shop.seen('a'), [['cart', 'start'], ['cart', 'new', 'D1']]); // 새 줄이 없는 입력은 적지 않는다
+});
+
+test('자기가 적은 질문 · 답 · 결정은 자기에게 안 보이고 다른 창에는 보인다', () => {
+  const shop = makeShop();
+  for (const session of ['a', 'b']) assert.deepEqual(shop.shown(session), []);
+  shop.decide('a', 'ask', 'cart', '쿠폰을 여러 장 쓸 수 있나?');
+  assert.deepEqual(shop.shown('a'), []);
+  assert.deepEqual(shop.shown('b'), ['Q1']);
+  shop.decide('a', 'answer', 'cart', 'Q1', '한 장만 쓴다');
+  shop.decide('a', 'add', 'cart', '쿠폰 칸은 장바구니에 둔다');
+  assert.deepEqual(shop.shown('a'), []);
+  assert.deepEqual(shop.shown('b'), ['D1', 'D2']);
+  assert.deepEqual(shop.seen('a'), [['cart', 'start'], ['cart', 'own', 'Q1'], ['cart', 'own', 'D1'], ['cart', 'own', 'D2']]);
+});
+
+test('번호로 센다: 남이 D4 를, 내가 D5 를 적으면 D4 만 보인다', () => {
+  const shop = makeShop();
+  shop.record(...[1, 2, 3].map((n) => `- D${n} · 2026-01-03 09:0${n} — 옛 결정 ${n}`));
+  assert.deepEqual(shop.shown('a'), ['D1', 'D2', 'D3']);
+  shop.decide('b', 'add', 'cart', '환불은 주문 화면에서 한다');
+  shop.decide('a', 'add', 'cart', '쿠폰 칸은 장바구니에 둔다');
+  assert.deepEqual(shop.shown('a'), ['D4']);
+  assert.deepEqual(shop.shown('a'), []);
+});
+
+test('세션마다, 트랙마다 따로 센다. 새 세션의 첫 입력에는 유효한 기록이 모두 보인다', () => {
+  const shop = makeShop();
+  shop.record('- D1 · 2026-01-03 09:01 — 결제 화면에 둔다', '- Q1 · 2026-01-03 09:02 — 환불은?');
+  assert.deepEqual(shop.shown('a'), ['D1', 'Q1']);
+  shop.record('- D2 · 2026-01-03 09:03 · D1 대체 — 장바구니에 둔다');
+  assert.deepEqual(shop.shown('a'), ['D2']);
+  assert.deepEqual(shop.shown('b'), ['Q1', 'D2']); // 대체된 D1 은 새 세션에도 안 보인다
+  shop.decide('b', 'add', 'pay-again', '다시 결제한다');
+  assert.deepEqual(shop.shown('a', { project: ODD }), ['D1']); // cart 의 D1 을 본 것과 섞지 않는다
+});
+
+test('결정 기록이 없을 때 시작한 세션에 뒤에 생긴 첫 기록은 new 다', () => {
+  const shop = makeShop();
+  assert.deepEqual(shop.prompt('a'), { out: '', rc: 0, err: '' });
+  assert.deepEqual(shop.seen('a'), [['cart', 'start']]);
+  shop.decide('b', 'ask', 'cart', '환불은?');
+  assert.deepEqual(shop.shown('a'), ['Q1']);
+  assert.deepEqual(shop.seen('a'), [['cart', 'start'], ['cart', 'new', 'Q1']]);
+});
+
+test('본 기록 파일의 읽지 못하는 줄은 건너뛰고 나머지를 센다', () => {
+  const shop = makeShop();
+  shop.record('- D1 · 2026-01-03 09:01 — 하나', '- D2 · 2026-01-03 09:02 — 둘');
+  mkdirSync(path.dirname(shop.seenAt('a')));
+  writeFileSync(shop.seenAt('a'), ['{"at":"x","track":"cart","how":"start","ids":["D1"]}', 'null', '{"track":"cart"}', '{"at":"x","tr', ''].join('\n'));
+  assert.deepEqual(shop.shown('a'), ['D2']);
+});
+
+// ---- 출력 ----
+
+test('출력: 머리 줄과 기록 줄. 답에는 질문 본문을 붙이고, 답한 질문은 따로 보이지 않는다', () => {
+  const shop = makeShop();
+  shop.record('- Q1 · 2026-01-02 09:00 — 쿠폰을 여러 장 쓸 수 있나?', '- D1 · 2026-01-02 09:10 · Q1 의 답 — 한 장만 쓴다', '- D2 · 2026-01-02 09:20 — 쿠폰 칸은 결제 화면에 둔다');
+  assert.deepEqual(shop.shown('a'), ['D1', 'D2']);
+  shop.record(
+    '- Q3 · 2026-01-03 09:00 — 쿠폰 칸을 어디에 두나?',
+    '- D3 · 2026-01-03 09:10 · Q3 의 답 · D2 대체 — 쿠폰 칸은 장바구니에 둔다',
+    '- Q4 · 2026-01-03 09:12 · 상대 결제팀 — 환불 응답에 주문 번호를 넣어 주나?',
+  );
+  assert.equal(shop.prompt('a').out, [
+    `결정 기록 · 트랙 cart · 이 창이 못 본 기록 2개 — ${shop.file.replace(/\\/g, '/')}`,
+    '- D3 · 2026-01-03 09:10 · Q3 의 답 · D2 대체 — 쿠폰 칸은 장바구니에 둔다 (Q3: 쿠폰 칸을 어디에 두나?)',
+    '- Q4 · 2026-01-03 09:12 · 상대 결제팀 — 환불 응답에 주문 번호를 넣어 주나?',
+    '',
+  ].join('\n'));
+  assert.deepEqual(shop.seen('a').at(-1), ['cart', 'new', 'Q3', 'D3', 'Q4']); // 뺀 질문도 본 것이다
+});
+
+test('출력: 10개가 넘으면 최근 10개와 줄인 수. 줄인 것도 본 것이다', () => {
+  const shop = makeShop();
+  const lines = Array.from({ length: 12 }, (_, i) => `- D${i + 1} · 2026-01-03 09:00 — 결정 ${i + 1}`);
+  shop.record(...lines.slice(0, 10));
+  assert.deepEqual(shop.prompt('a').out.split('\n').slice(1), [...lines.slice(0, 10), '']); // 딱 10개는 줄이지 않는다
+  shop.record(...lines.slice(10));
+  const [head, cut, ...rest] = shop.prompt('b').out.split('\n');
+  assert.match(head, / 12개 /);
+  assert.match(cut, /^앞의 2개는 /);
+  assert.deepEqual(rest, [...lines.slice(2), '']);
+  assert.deepEqual(shop.shown('b'), []);
+});
+
+test('쓰는 중인 마지막 줄은 다 적힌 뒤에 보인다', () => {
+  const shop = makeShop();
+  shop.record('- D1 · 2026-01-03 09:01 — 하나');
+  appendFileSync(shop.file, '- D2 · 2026-01-03 09:02 — 쿠폰 칸은');
+  assert.deepEqual(shop.shown('a'), ['D1']);
+  appendFileSync(shop.file, ' 장바구니에 둔다\n');
+  assert.match(shop.prompt('a').out, /^- D2 · 2026-01-03 09:02 — 쿠폰 칸은 장바구니에 둔다$/m);
+});
+
+test('출력하지 못한 결정은 본 것으로 적지 않는다. 다음 입력에 보인다', () => {
+  const shop = makeShop();
+  shop.record('- D1 · 2026-01-03 09:01 — 하나');
+  const readOnly = openSync(shop.file, 'r');
+  const { rc, err } = shop.prompt('a', { stdout: readOnly });
+  closeSync(readOnly);
+  assert.equal(rc, 0);
+  assert.notEqual(err, '');
+  assert.equal(existsSync(shop.seenAt('a')), false);
+  assert.deepEqual(shop.shown('a'), ['D1']);
+});
+
+// ---- 트랙 찾기 ----
+
+test('하위 폴더에서도 찾고, 세션을 연 폴더를 지금 폴더보다 먼저 본다', () => {
+  const shop = makeShop();
+  shop.record('- D1 · 2026-01-03 09:01 — 하나');
+  const deep = path.join(CART, 'src', 'pages');
+  mkdirSync(deep, { recursive: true });
+  const places = [
+    { project: deep },
+    { project: CART, cwd: REPO }, // 원본 폴더로 옮겨 갔다
+    { project: CART, cwd: ODD }, // 다른 트랙으로 옮겨 갔다
+    { project: REPO, cwd: deep }, // 원본에서 연 창이 워크트리로 들어갔다
+    { project: tmp, cwd: CART }, // 작업공간 밖에서 연 창
+    { project: undefined, cwd: CART },
+  ];
+  places.forEach((place, i) => assert.deepEqual(shop.shown(`s${i}`, place), ['D1'], JSON.stringify(place)));
+});
+
+test('트랙 이름이 decide.mjs 가 받는 이름과 같다', () => {
+  const shop = makeShop();
+  const inner = makeWorktree(REPO, path.join(ROOT, 'more', 'shop-web-order')); // 원본 옆이 아니다
+  for (const [track, dir] of [['cart', CART], ['pay-again', ODD], ['order', inner]]) {
+    shop.decide('b', 'add', track, `${track} 의 결정`);
+    assert.match(shop.prompt('a', { project: dir }).out, new RegExp(`^결정 기록 · 트랙 ${track} · [^]*\\n- D1 · .* — ${track} 의 결정\\n$`));
+  }
+  if (process.platform === 'win32') assert.deepEqual(shop.shown('c', { project: CART.toUpperCase() }), ['D1']); // 대소문자를 다르게 친 경로
+});
+
+test('.git 파일의 경로가 상대 경로여도 찾는다', () => {
+  const shop = makeShop();
+  const dir = makeWorktree(REPO, path.join(ROOT, 'shop-web-near'));
+  const gitDir = path.join(REPO, '.git', 'worktrees', 'shop-web-near');
+  shop.decide('b', 'add', 'near', '하나');
+  unlinkSync(path.join(dir, '.git')); // Windows 의 git 은 이 파일을 숨긴다. 숨긴 파일은 덮어쓰지 못한다
+  writeFileSync(path.join(dir, '.git'), 'gitdir: ../shop-web/.git/worktrees/shop-web-near\n'); // git 의 worktree.useRelativePaths 가 쓰는 꼴
+  writeFileSync(path.join(gitDir, 'gitdir'), '../../../../shop-web-near/.git\n');
+  assert.deepEqual(shop.shown('a', { project: dir }), ['D1']);
+});
+
+// ---- 조용히 넘어간다 ----
+
+/** 종료코드 0, 표준 출력 없음. 표준 오류는 많아야 한 줄이다. */
+function silent(result, what) {
+  assert.deepEqual([result.rc, result.out], [0, ''], what);
+  assert.match(result.err, /^(?:.+\n)?$/, what);
+  return result.err;
+}
+
+test('트랙이 아닌 폴더에서는 아무것도 하지 않는다', () => {
+  const shop = makeShop();
+  shop.record('- D1 · 2026-01-03 09:01 — 하나');
+  const outside = makeWorktree(makeRepo(path.join(tmp, 'far', 'shop-web')), path.join(tmp, 'far', 'shop-web-cart'));
+  const stranger = makeWorktree(makeRepo(path.join(ROOT, 'other')), path.join(ROOT, 'other-cart'));
+  const sub = path.join(ROOT, 'sub-cart');
+  mkdirSync(sub);
+  writeFileSync(path.join(sub, '.git'), 'gitdir: ../shop-web/.git/modules/sub-cart\n');
+  for (const project of [REPO, ROOT, tmp, outside, stranger, sub, path.join(tmp, '없는 폴더')]) silent(shop.prompt('a', { project }), project);
+  assert.equal(existsSync(path.dirname(shop.seenAt('a'))), false);
+  assert.deepEqual(shop.shown('a'), ['D1']);
+});
+
+test('설정 파일이 없거나 깨졌으면 까닭만 표준 오류에 쓴다', () => {
+  const shop = makeShop();
+  shop.record('- D1 · 2026-01-03 09:01 — 하나');
+  writeFileSync(shop.config, '{ "workspaces": ');
+  assert.match(silent(shop.prompt('a')), /config\.json/);
+  unlinkSync(shop.config);
+  assert.match(silent(shop.prompt('a')), /config\.json/);
+});
+
+test('입력이 JSON 이 아니거나 세션 id 를 파일 이름으로 쓸 수 없으면 아무것도 적지 않는다', () => {
+  const shop = makeShop();
+  shop.record('- D1 · 2026-01-03 09:01 — 하나');
+  for (const raw of ['', '이어서', 'null']) assert.notEqual(silent(shop.prompt('a', { raw }), raw), '');
+  for (const session_id of ['../x', '', undefined, 7]) assert.notEqual(silent(shop.prompt('a', { input: { session_id } }), String(session_id)), '');
+  assert.equal(existsSync(path.join(shop.home, 'shop', 'x.jsonl')), false);
+  assert.equal(existsSync(path.dirname(shop.seenAt('a'))), false);
+});
+
+test('결정 기록의 꼴이 틀리면 넘어가고, 고친 뒤에 보인다', () => {
+  const shop = makeShop();
+  shop.record('- D1 · 2026-01-03 09:01 — 하나', '손으로 적은 줄');
+  assert.match(silent(shop.prompt('a')), /2번째 줄/);
+  assert.equal(existsSync(shop.seenAt('a')), false);
+  writeFileSync(shop.file, '- D1 · 2026-01-03 09:01 — 하나\n');
+  assert.deepEqual(shop.shown('a'), ['D1']);
+});
+
+test('서브에이전트에서는 보이지도 본 것으로 적지도 않는다. 부모 창이 그 결정을 본다', () => {
+  const shop = makeShop();
+  shop.record('- D1 · 2026-01-03 09:01 — 하나');
+  assert.deepEqual(shop.prompt('a', { input: { agent_id: 'agent-1' } }), { out: '', rc: 0, err: '' });
+  assert.equal(existsSync(shop.seenAt('a')), false);
+  assert.deepEqual(shop.shown('a'), ['D1']);
+});
+
+test('본 기록 폴더를 만들 수 없으면: 결정이 없으면 조용하고, 있으면 보인다', () => {
+  const shop = makeShop();
+  writeFileSync(path.join(shop.home, 'shop', 'seen'), '폴더 자리의 파일');
+  assert.notEqual(silent(shop.prompt('a')), '');
+  shop.record('- D1 · 2026-01-03 09:01 — 하나');
+  for (let i = 0; i < 2; i += 1) { // 본 것으로 적지 못하므로 되풀이해 보인다
+    const { out, rc } = shop.prompt('a');
+    assert.equal(rc, 0);
+    assert.match(out, /^- D1 · 2026-01-03 09:01 — 하나$/m);
+  }
+});
+```
 
 ### `skills/control-session/session-kit.config.example.json`
 
@@ -8072,8 +8600,13 @@ node ~/.claude/skills/control-session/decide.mjs add <접미사> '<결정>'
 - 비밀값과 개인정보는 가리고 적는다. 왜: `export` 가 레포에 커밋되는 파일로 옮긴다.
 - 본문은 작은따옴표로 감싼다. 왜: 큰따옴표 안의 백틱과 `$` 는 셸이 실행한다.
 - 태스크를 시작할 때마다 자기 결정 기록을 다시 읽는다. 파일이 없으면, 아직 결정이 없다.
-  - 왜: 다른 창이 이 트랙의 결정을 적을 수 있다. 새 결정을 이 창에 알리는 훅은 아직 없다.
+  - 왜: 다른 창이 이 트랙의 결정을 적을 수 있다. 알림 훅은 이 창에 입력이 있을 때만 알린다.
+    - 입력 없이 이어서 일하는 동안에는 알림이 오지 않는다. 훅을 걸지 않은 환경도 있다.
   - 새 결정이 요구를 더하면, 요구 표에 한 행을 더한다.
+- 대화에 `결정 기록 · 트랙` 으로 시작하는 알림이 들어오면, 하던 일과 맞는지 먼저 본다.
+  - 하던 일과 어긋나면, 사용자에게 알린다.
+  - 기다리던 답이면, 그 태스크의 `상태` · `결과` 칸을 고친다.
+  - 알림의 기록을 `decide.mjs` 로 다시 적지 않는다. 다른 창이 이미 적은 결정이다.
 
 ## 기획 트랙
 

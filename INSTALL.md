@@ -62,6 +62,8 @@
 | `skills/control-session/my-turn.test.mjs` | `~/.claude/skills/control-session/my-turn.test.mjs` | 예 |
 | `skills/control-session/decide.mjs` | `~/.claude/skills/control-session/decide.mjs` | 예 |
 | `skills/control-session/decide.test.mjs` | `~/.claude/skills/control-session/decide.test.mjs` | 예 |
+| `skills/control-session/new-decisions.mjs` | `~/.claude/skills/control-session/new-decisions.mjs` | 예 |
+| `skills/control-session/new-decisions.test.mjs` | `~/.claude/skills/control-session/new-decisions.test.mjs` | 예 |
 | `skills/control-session/pair-status.mjs` | `~/.claude/skills/control-session/pair-status.mjs` | 예 |
 | `skills/control-session/pair-status.test.mjs` | `~/.claude/skills/control-session/pair-status.test.mjs` | 예 |
 | `skills/control-session/session-kit.config.example.json` | `~/.claude/skills/control-session/session-kit.config.example.json` | 예 |
@@ -154,7 +156,7 @@ v1 을 쓰고 있었으면, 아래 「옛 설정에서 옮긴다」를 함께 �
      - 첫 줄이 `ERROR:` 이면, 설정이 틀렸거나 지금 폴더가 작업공간 밖이다.
 6. 테스트를 1회 실행한다.
    ```
-   node --test ~/.claude/skills/control-session/pair-status.test.mjs ~/.claude/skills/control-session/track-board.test.mjs ~/.claude/skills/control-session/settings.test.mjs ~/.claude/skills/control-session/track-state.test.mjs ~/.claude/skills/control-session/my-turn.test.mjs ~/.claude/skills/control-session/decide.test.mjs
+   node --test ~/.claude/skills/control-session/pair-status.test.mjs ~/.claude/skills/control-session/track-board.test.mjs ~/.claude/skills/control-session/settings.test.mjs ~/.claude/skills/control-session/track-state.test.mjs ~/.claude/skills/control-session/my-turn.test.mjs ~/.claude/skills/control-session/decide.test.mjs ~/.claude/skills/control-session/new-decisions.test.mjs
    ```
    - 종료코드 0 이고 `fail 0` 이면, 통과다.
    - 출력을 파이프로 넘기지 않는다. 종료코드가 가려진다.
@@ -169,6 +171,32 @@ v1 을 쓰고 있었으면, 아래 「옛 설정에서 옮긴다」를 함께 �
 
 - 설정 파일을 다른 자리에 두려면, 환경 변수 `SESSION_KIT_CONFIG` 에 그 경로를 준다.
   - 모든 트랙의 결정 기록과 워크트리 없는 트랙의 진행 파일은 설정 파일 옆 `<작업공간>/tracks/` 에 있다. 그 폴더도 함께 옮긴다.
+
+### 알림 훅을 건다
+
+이 훅은 다른 창이 적은 질문과 결정을 그 트랙의 창에 알린다. 창에 입력이 있을 때 한 번 알린다.
+
+1. `~/.claude/settings.json` 을 2단계의 백업 폴더로 복사한다. 파일이 없으면, 새로 만든다.
+2. `hooks.UserPromptSubmit` 에 아래 항목을 더한다.
+   ```json
+   {
+     "hooks": {
+       "UserPromptSubmit": [
+         { "hooks": [{ "type": "command", "command": "node", "args": ["<HOME>/.claude/skills/control-session/new-decisions.mjs"], "timeout": 10 }] }
+       ]
+     }
+   }
+   ```
+   - `<HOME>` 은 홈 폴더의 절대 경로다. `~` 를 쓰지 않는다. 왜: `args` 를 쓰면 셸을 거치지 않아 `~` 가 풀리지 않는다.
+   - `hooks` 나 `UserPromptSubmit` 이 이미 있으면, 그 안에 더한다. 이미 있는 항목은 지우지 않는다.
+   - 이 훅이 이미 걸려 있으면, 다시 더하지 않는다. 항목 하나가 모든 작업공간을 맡는다.
+   - 자동 모드에서 Claude 가 이 파일을 고치지 못하면, 사용자에게 붙여 넣을 내용을 보인다.
+3. 사용자가 워크트리 폴더에서 새 창을 열고 한 번 입력한다. 워크트리가 아직 없으면, 첫 트랙을 연 뒤에 한다.
+4. 설정 파일 옆 `<작업공간>/seen/` 을 본다.
+   - 새 파일에 `"how":"start"` 가 든 줄이 있으면, 통과다.
+   - 파일이 없으면, `claude --debug` 로 창을 다시 열고 한 번 입력한다. `~/.claude/debug/<세션 id>.txt` 에서 훅의 오류를 읽는다.
+
+- 새로 연 창에는 바로 적용된다. 이미 열린 창에 적용되지 않으면, 그 창을 다시 연다.
 
 ### 옛 설정에서 옮긴다
 
@@ -263,16 +291,20 @@ graft 를 쓰지 않으면, 이 단계를 건너뛴다.
 
 ## 9. 되돌린다
 
-1. 3단계에서 복사한 파일(스킬 · 커맨드)과 4단계 설정 파일을 지운다.
+1. 알림 훅을 걸었으면, `~/.claude/settings.json` 에서 그 훅 항목만 지운다.
+   - 왜: 파일을 먼저 지우면, 남은 훅 항목이 없는 파일을 부른다.
+2. 3단계에서 복사한 파일(스킬 · 커맨드)과 4단계 설정 파일을 지운다.
    - 현황 칸이 떠 있으면, 먼저 그 칸에서 Ctrl+C 로 끈다.
    - 설정 파일에 다른 작업공간이 있으면, 이번에 더한 항목만 지운다.
    - `~/.claude/session-kit/denylist.txt` 는 지우지 않는다. 아래 유출 검사가 쓴다.
    - `~/.claude/session-kit/<작업공간>/tracks/` 는 지우지 않는다. 모든 트랙의 결정 기록과 협의 · 단발 트랙의 진행 파일이 있다.
-2. 2단계 백업이 있으면, 원래 자리로 복사한다.
-3. 원본 폴더마다 `CLAUDE.local.md` 에서 `## 트랙 제안` 절을 지운다.
-4. 6단계를 했으면, 이어받기 명령에서 「워크트리 분기」 절을 지운다.
-5. 5 · 7단계에서 `.git/info/exclude` 에 더한 줄을 지운다.
-6. 새 세션을 열어 「세션 현황」에 스킬이 불리지 않는지 확인한다.
+   - `~/.claude/session-kit/<작업공간>/seen/` 은 지워도 된다. 알림 훅이 창마다 본 기록을 적은 파일이다.
+3. 2단계 백업이 있으면, 원래 자리로 복사한다.
+   - `~/.claude/settings.json` 은 복사하지 않는다. 왜: 백업한 뒤에 바꾼 다른 설정이 사라진다.
+4. 원본 폴더마다 `CLAUDE.local.md` 에서 `## 트랙 제안` 절을 지운다.
+5. 6단계를 했으면, 이어받기 명령에서 「워크트리 분기」 절을 지운다.
+6. 5 · 7단계에서 `.git/info/exclude` 에 더한 줄을 지운다.
+7. 새 세션을 열어 「세션 현황」에 스킬이 불리지 않는지 확인한다.
 
 - 이 절차는 워크트리 · 브랜치 · 진행 파일을 지우지 않는다. 그것들은 사용자가 정한다.
 
