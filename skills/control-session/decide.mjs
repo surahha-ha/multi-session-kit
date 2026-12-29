@@ -5,6 +5,7 @@
 import { appendFile, mkdir, open, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { addRecord, decisionsOf, openQuestions, parseDecisions, recordLine, recordNotes } from './my-turn.mjs';
+import { markSeen } from './new-decisions.mjs';
 import { DECISIONS_END, namesIn, pairWorktrees, parseWorktreePorcelain, PROGRESS_END, readPlans, readProgress } from './pair-status.mjs';
 import { isDirectRun, isInside } from './paths.mjs';
 import { loadWorkspace, repoPaths, takeArg, takeWorkspaceArg, tracksDir } from './settings.mjs';
@@ -335,6 +336,15 @@ async function exportRecords(place, file, failed) {
   return [...out, `결정 ${decisions.length} (대체됨 ${decisions.filter((d) => d.replacedBy).length}) · 열린 질문 ${openQuestions(log).length}`];
 }
 
+/** 이 세션이 적은 기록을 본 것으로 적는다. 알림 훅이 되돌려 보이지 않게 한다. 실패해도 자기 기록이 한 번 보일 뿐이라 넘어간다. */
+function markOwn(workspaceName, track, id) {
+  const session = process.env.CLAUDE_CODE_SESSION_ID;
+  if (!session) return;
+  try {
+    markSeen({ workspaceName, session, track, how: 'own', ids: [id] });
+  } catch { /* 기록은 이미 적었다 */ }
+}
+
 async function main() {
   const { name, rest } = takeWorkspaceArg(process.argv.slice(2));
   const args = parseArgs(rest);
@@ -351,7 +361,9 @@ async function main() {
   if (args.command === 'export') return withLock(file, () => exportRecords(place, file, failed), LOCK_WAIT_MS);
   // 진행 파일을 하나로 정하지 못하거나 읽지 못하면(error) 막지 않는다. 결정을 못 적는 것이 더 나쁘고, 그때는 export 가 거절한다
   const checkFirst = async () => refuseClosed((await planDocs(place, [])).plans, file);
-  return [doneLine(await appendRecord(file, args, LOCK_WAIT_MS, checkFirst), file)];
+  const record = await appendRecord(file, args, LOCK_WAIT_MS, checkFirst);
+  markOwn(workspace.name, args.track, record.id);
+  return [doneLine(record, file)];
 }
 
 if (isDirectRun(import.meta.url)) {

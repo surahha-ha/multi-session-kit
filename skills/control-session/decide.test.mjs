@@ -36,7 +36,7 @@ function makeShop(sides = {}) {
   writeFileSync(config, JSON.stringify({ workspaces: { shop: { root, repos: Object.entries(sides).map(([side, name]) => ({ name, side })) } } }));
   const tracks = path.join(root, 'shop', 'tracks');
   const runWith = ({ env = {}, node = [] }, ...args) => {
-    const r = spawnSync(process.execPath, [...node, SCRIPT, ...args], { cwd: root, env: { ...process.env, SESSION_KIT_CONFIG: config, ...env }, encoding: 'utf8', windowsHide: true });
+    const r = spawnSync(process.execPath, [...node, SCRIPT, ...args], { cwd: root, env: { ...process.env, CLAUDE_CODE_SESSION_ID: undefined, SESSION_KIT_CONFIG: config, ...env }, encoding: 'utf8', windowsHide: true });
     return { out: r.stdout, rc: r.status, err: r.stderr };
   };
   return {
@@ -186,6 +186,22 @@ test('실행: 결정 기록을 읽지 못하면 줄 번호를 알리고 이어 �
   refuses(shop, ['add', 'cart', 'x'], /cart\.decisions\.md: 3번째 줄: /);
   write(shop.file, '# x\n\n- Q1 · 2026-01-02 09:00 — 쓰다가 멈');
   refuses(shop, ['add', 'cart', 'x'], /3번째 줄: 줄바꿈으로 끝나지 않는다/);
+});
+
+test('실행: 본 기록 파일을 쓰지 못해도 적기는 성공하고 출력이 같다', () => {
+  const said = [['ask', 'cart', '여러 장?'], ['answer', 'cart', 'Q1', '한 장만'], ['add', 'cart', '결제 화면']];
+  const results = [{}, { CLAUDE_CODE_SESSION_ID: 'window-a' }, { CLAUDE_CODE_SESSION_ID: '../x' }].map((env, i) => {
+    const shop = cartShop();
+    const seen = path.join(shop.root, 'shop', 'seen');
+    if (i > 0) write(seen, '폴더 자리의 파일');
+    const outs = said.map((args) => shop.runWith({ env }, ...args));
+    if (i > 0) assert.equal(readFileSync(seen, 'utf8'), '폴더 자리의 파일');
+    else assert.equal(existsSync(seen), false); // 세션 밖에서 돌리면 본 기록을 만들지 않는다
+    assert.deepEqual(linesOf(shop.file).slice(4), ['- Q1 · AT — 여러 장?', '- D1 · AT · Q1 의 답 — 한 장만', '- D2 · AT — 결제 화면', '']);
+    return outs.map((r) => ({ ...r, out: r.out.replace(shop.file, '<파일>') }));
+  });
+  const expected = ['Q1: 여러 장?', 'D1 (Q1 의 답): 한 장만', 'D2: 결제 화면'].map((s) => ({ out: `${s} → <파일>\n`, rc: 0, err: '' }));
+  assert.deepEqual(results, [expected, expected, expected]);
 });
 
 // ---- 트랙 이름 ----

@@ -26,6 +26,8 @@ const FILES = [
   ['skills/control-session/pair-status.test.mjs', '~/.claude/skills/control-session/pair-status.test.mjs', 'js'],
   ['skills/control-session/decide.mjs', '~/.claude/skills/control-session/decide.mjs', 'js'],
   ['skills/control-session/decide.test.mjs', '~/.claude/skills/control-session/decide.test.mjs', 'js'],
+  ['skills/control-session/new-decisions.mjs', '~/.claude/skills/control-session/new-decisions.mjs', 'js'],
+  ['skills/control-session/new-decisions.test.mjs', '~/.claude/skills/control-session/new-decisions.test.mjs', 'js'],
   ['skills/control-session/session-kit.config.example.json', '~/.claude/skills/control-session/session-kit.config.example.json', 'json'],
   ['skills/control-session/track-board.mjs', '~/.claude/skills/control-session/track-board.mjs', 'js'],
   ['skills/control-session/track-board.test.mjs', '~/.claude/skills/control-session/track-board.test.mjs', 'js'],
