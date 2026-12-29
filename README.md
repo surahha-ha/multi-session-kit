@@ -3,8 +3,8 @@
 Claude Code 창(세션) 하나로 모든 일을 하던 방식을 역할별 여러 창으로 바꾼 기록입니다.
 역할은 관제 창(통합 세션) · 작업 세션 N개 · 기획 세션 · 시험 세션입니다.
 
-이 저장소는 그 구조를 그대로 옮겨 쓸 수 있게 스킬 · 스크립트 · 설정 조각을 모았습니다.
-Claude 에게 「`SESSION-KIT.md` 대로 환경 구성해 줘」라고 하면 같은 구조가 만들어집니다. 쓸지 말지는 읽는 분이 정합니다.
+이 저장소는 그 구조를 그대로 옮겨 쓸 수 있게 스킬 · 스크립트 · 설정 조각을 모은 Claude Code 플러그인입니다.
+Claude 에게 「이 저장소의 `INSTALL.md` 대로 설치해 줘」라고 하면 같은 구조가 만들어집니다. 쓸지 말지는 읽는 분이 정합니다.
 
 ## 어떤 문제가 있었나요?
 
@@ -64,7 +64,7 @@ FE 레포와 BE 레포를 함께 고치는 서비스였습니다. 처음에는 F
    │              ├── 기획 트랙 개설 ──▶ 기획 세션 (myapp-api-plan-search)
    │              └── 시험 세션 개설 ──▶ 시험 세션 (myapp-web-test-login, detached)
    │                     (관제 창은 첫 지시만 보낸다)
-   └──── 직접 대화 ─────▶ 각 작업 창 ── 진행 파일 · /pair-status · 현황 칸
+   └──── 직접 대화 ─────▶ 각 작업 창 ── 진행 파일 · /session-kit:pair-status · 현황 칸
 ```
 
 1. 사용자가 FE 원본 폴더에서 관제 창을 열고 「세션 현황」이라고 말합니다.
@@ -83,8 +83,8 @@ FE 레포와 BE 레포를 함께 고치는 서비스였습니다. 처음에는 F
 
 | 도구 | 보이는 자리 | 쓰는 때 |
 | - | - | - |
-| `/pair-status` 커맨드 | 그 창의 대화 | 어느 창에서나 짝 상태와 손볼 행을 볼 때 |
-| `/track-board` 커맨드 (현황 칸) | herdr 칸 하나 | 트랙 표를 띄워 두고 주기마다 다시 볼 때 |
+| `/session-kit:pair-status` 커맨드 | 그 창의 대화 | 어느 창에서나 짝 상태와 손볼 행을 볼 때 |
+| `/session-kit:track-board` 커맨드 (현황 칸) | herdr 칸 하나 | 트랙 표를 띄워 두고 주기마다 다시 볼 때 |
 
 두 도구 모두 맨 앞에 「내 차례」를 보여 줍니다. 사용자가 할 일을 모든 트랙에서 모은 줄입니다.
 
@@ -156,7 +156,7 @@ refund same=Y OK
 
 트랙마다 결정 기록 파일이 하나 있습니다. 세션은 `decide.mjs` 로 질문(Q)과 결정(D)을 한 줄씩 덧붙입니다. 번호는 스크립트가 매깁니다.
 
-이 파일은 git 밖에 있습니다. 그래서 작업 창이 적은 질문을 관제 창이 바로 보고, 관제 창이 적은 결정을 작업 창이 바로 봅니다. 알림 훅을 걸면 다른 창이 적은 기록이 작업 창의 다음 입력 때 대화에 들어옵니다. 병합하기 전에 `decide.mjs export` 가 사본을 진행 파일에 옮깁니다. 결정은 그때 레포에 남습니다.
+이 파일은 git 밖에 있습니다. 그래서 작업 창이 적은 질문을 관제 창이 바로 보고, 관제 창이 적은 결정을 작업 창이 바로 봅니다. 플러그인의 알림 훅은 다른 창이 적은 기록을 작업 창의 다음 입력 때 대화에 넣습니다. 병합하기 전에 `decide.mjs export` 가 사본을 진행 파일에 옮깁니다. 결정은 그때 레포에 남습니다.
 
 쓰는 법은 [DECISIONS.md](skills/control-session/DECISIONS.md) 에 있습니다.
 
@@ -176,15 +176,26 @@ refund same=Y OK
 
 ## 설치 개요
 
+플러그인은 아래 두 명령으로 설치합니다. 스킬 두 개 · 커맨드 두 개 · 알림 훅이 함께 들어옵니다.
+
+```
+claude plugin marketplace add surahha-ha/multi-session-kit
+claude plugin install session-kit@multi-session-kit
+```
+
+전체 순서는 아래와 같습니다.
+
 1. 전제를 확인한다: Claude Code · git · Node.js. 선택: herdr · glab · graft.
 2. 작업공간 이름 · 폴더와 레포 이름을 정한다.
-3. 스킬 두 개를 `~/.claude/skills/` 에, 커맨드 두 개를 `~/.claude/commands/` 에 복사한다.
-4. `~/.claude/session-kit/config.json` 의 `workspaces` 에 폴더 · 레포 · 가닥을 적는다. MR 칸을 쓰면 `gitlab` 이나 `github` 중 하나를 적는다. 알림 훅은 `~/.claude/settings.json` 에 건다.
-5. 원본 폴더마다 `CLAUDE.local.md` 에 트랙 제안 절을 넣는다.
-6. (선택) 이어받기 명령 분기 · graft 대책을 넣는다.
-7. FE 원본 폴더에서 「세션 현황」이라고 말해 확인한다.
+3. 기존 설정 파일을 백업한다.
+4. 위 두 명령으로 플러그인을 설치한다.
+5. `~/.claude/session-kit/config.json` 의 `workspaces` 에 폴더 · 레포 · 가닥을 적는다. MR 칸을 쓰면 `gitlab` 이나 `github` 중 하나를 적는다. 새 창에서 `/session-kit:pair-status` 로 확인한다.
+6. 트랙의 워크트리에서 한 번 입력해, 알림 훅이 도는지 확인한다.
+7. 원본 폴더마다 `CLAUDE.local.md` 에 트랙 제안 절을 넣는다.
+8. (선택) 이어받기 명령 분기 · graft 대책 · 교정 기록 파일을 넣는다.
+9. FE 원본 폴더에서 「세션 현황」이라고 말해 확인한다.
 
-자세한 단계와 되돌리는 방법은 [INSTALL.md](INSTALL.md) 에 있습니다. v1 설정에서 옮기는 방법은 그 문서의 「옛 설정에서 옮긴다」 절입니다. [SESSION-KIT.md](SESSION-KIT.md) 는 이 README · 설치 절차 · 모든 파일 본문을 한 파일에 모은 판입니다.
+자세한 단계는 [INSTALL.md](INSTALL.md) 에 있습니다. 새 판을 받는 방법은 그 문서의 「갱신한다」 절, 지우는 방법은 「되돌린다」 절입니다. 파일을 복사해 설치했거나 v1 을 쓰던 환경은 「옛 설치에서 옮긴다」 절을 함께 봅니다.
 
 ## 무엇이 필요한가요?
 
@@ -204,9 +215,11 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 | 경로 | 내용 |
 | - | - |
 | `README.md` | 이 소개 |
-| `INSTALL.md` | 설치 · 확인 · 되돌리기 절차 |
-| `SESSION-KIT.md` | 단일 파일판. `scripts/build-bundle.mjs` 가 만든다 |
+| `INSTALL.md` | 설치 · 확인 · 갱신 · 되돌리기 절차 |
 | `docs/design-v2.md` | v2 설계: 결정 · 순서 · 하지 않는 것 |
+| `.claude-plugin/plugin.json` | 플러그인의 이름과 설명 |
+| `.claude-plugin/marketplace.json` | 이 저장소를 marketplace 로 쓰게 하는 목록 |
+| `hooks/hooks.json` | 알림 훅을 거는 설정 |
 | `skills/control-session/SKILL.md` | 관제 창(통합 세션) 절차 · 닫기 전 기록 · 공유 메모리 쓰기 규칙 |
 | `skills/control-session/TRACK_OPEN.md` | 종류마다 트랙을 여는 절차 |
 | `skills/control-session/TRACK_CLOSE.md` | 종류마다 닫는 조건 · 인수 검증 · 트랙 정리 절차 |
@@ -235,11 +248,11 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 | `skills/work-session/MERGE.md` | 기본 브랜치 병합 절차 · 등급 명령의 출력 꼴 |
 | `skills/work-session/PROGRESS_TEMPLATE.md` | 진행 파일 틀 |
 | `skills/work-session/PLAN_TEMPLATE.md` | 기획 문서 틀 |
-| `commands/pair-status.md` | `/pair-status` 커맨드. 어느 창에서나 현황을 본다 |
-| `commands/track-board.md` | `/track-board` 커맨드. 현황 칸을 띄운다 |
+| `commands/pair-status.md` | `/session-kit:pair-status` 커맨드. 어느 창에서나 현황을 본다 |
+| `commands/track-board.md` | `/session-kit:track-board` 커맨드. 현황 칸을 띄운다 |
 | `snippets/CLAUDE.local.track-proposal.md` | 원본 폴더 `CLAUDE.local.md` 에 넣는 트랙 제안 절 |
 | `snippets/handoff-worktree-branch.md` | 이어받기 명령에 넣는 워크트리 분기 절 |
-| `scripts/build-bundle.mjs` | `SESSION-KIT.md` 를 다시 만든다 |
+| `scripts/plugin.test.mjs` | 매니페스트 · 훅 · 문서의 경로 표기 테스트 |
 | `scripts/leak-check.mjs` | 회사 정보가 든 커밋과 푸시를 막는 유출 검사 |
 | `scripts/leak-check*.test.mjs` · `scripts/leak-check.testkit.mjs` | 유출 검사 테스트와 그 도우미 |
 | `.githooks/` | 유출 검사를 부르는 git 훅. 이 저장소에 커밋할 때만 켠다 |
@@ -248,12 +261,14 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 
 스크립트를 고치면, 같은 이름의 `*.test.mjs` 를 `node --test <경로>` 로 돌립니다. 아래 자리도 함께 고칩니다.
 
+스킬 · 커맨드 · 조각 문서의 경로나 매니페스트 · 훅 설정을 고치면, `node --test scripts/plugin.test.mjs` 를 돌립니다. 전체 시험은 저장소 루트에서 `node --test` 로 돌립니다. 출력을 파이프로 넘기지 않고 종료코드로 판정합니다.
+
 | 스크립트 | 하는 일 | 함께 고칠 자리 |
 | - | - | - |
 | `pair-status.mjs` | 현황 출력 | `SKILL.md` 「출력 읽는 법」 · 「플래그 코드」, `TRACK_BOARD.md` 「pair-status 출력의 세부」, 이 문서 「현황판은 무엇을 보여 주나요?」 |
 | `my-turn.mjs` | 「내 차례」와 결정 기록 읽기. 현황 · 현황 칸 · `decide.mjs` · `new-decisions.mjs` 가 쓴다 | `TRACK_BOARD.md` 「내 차례」, `TRACK_CLOSE.md` 「요구 대조」 |
 | `decide.mjs` | 결정 기록 쓰기와 표시 구역. 적은 번호를 본 기록 파일에도 남긴다 | `DECISIONS.md`. 표시 구역의 줄을 바꾸면, `PROGRESS_TEMPLATE.md` · `PLAN_TEMPLATE.md` |
-| `new-decisions.mjs` | 알림 훅과 본 기록 파일. `decide.mjs` 도 쓴다 | `INSTALL.md` 「알림 훅을 건다」, `DECISIONS.md` 「명령」. 알림의 첫 줄을 바꾸면, `work-session/SKILL.md` 「결정 기록」 |
+| `new-decisions.mjs` | 알림 훅과 본 기록 파일. `decide.mjs` 도 쓴다 | `INSTALL.md` 「5. 알림 훅을 확인한다」, `DECISIONS.md` 「명령」. 알림의 첫 줄을 바꾸면, `work-session/SKILL.md` 「결정 기록」 |
 | `track-state.mjs` | 상태 판정. 현황 칸과 `decide.mjs` 도 쓴다 | `SKILL.md` 「상태 줄」, `TRACK_BOARD.md` 「상태」, `TRACK_CLOSE.md` 「병합 확인」 |
 | `track-board.mjs` | 현황 칸 | `TRACK_BOARD.md` |
 | `settings.mjs` | 설정 읽기와 작업공간 고르기 | `INSTALL.md` 「4. 설정 파일을 만든다」. 세션이 읽는 키이면, `SKILL.md` 「세션이 읽는 키」 |
@@ -289,5 +304,6 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
   - 반영했다(1~3단계): 새 설정 꼴 · 레포 수 0개부터 여러 개까지 · 스킬 문서 나눔 · 유출 검사.
   - 반영했다(4~5단계): 트랙 종류 · 가닥 · git 에서 읽는 상태 · 요구 대조 · 결정 기록 · 「내 차례」.
   - 반영했다(6단계): 새 결정 알림 훅.
-  - 아직 없다: 플러그인.
+  - 반영했다(7단계): 플러그인. 파일을 복사하는 설치는 없앴다.
+  - 아직 없다(8 · 9단계): 첫 적용 대상의 트랙 두 개에서 쓴다. 서비스 플러그인에서 겹치는 부분을 뺀다.
 - 숫자(git 명령 약 22회 · 새 세션 약 88k 토큰)는 원래 환경의 실측값이다. 환경마다 다르다.

@@ -1,13 +1,13 @@
 ---
 name: work-session
-description: 작업 세션 시작·종료 절차 — 짝 워크트리 하나에서 트랙 하나를 맡고, 기록은 자기 진행 파일에 쓴다. 종료 때 닫기 전 기록을 한다. 기획 트랙(plan- 워크트리에서 기획 문서 작성)과 시험 세션(test- 워크트리에서 커밋 없는 시험)도 맡는다. Use when 짝 워크트리 창에서 트랙 작업·기획 문서 작성·커밋 없는 시험을 시작하거나 마칠 때. 트리거 — "작업 세션 시작", "작업 세션 종료", "트랙 시작", "트랙 마무리", "이 워크트리에서 작업", "기획 트랙", "기획 문서 작성", "시험 세션 시작", "시험 세션 종료". 쓰지 않는 때 — 관제 창에서 트랙·세션을 새로 열거나 여러 트랙을 정리할 때(control-session).
+description: 작업 세션 시작·종료 절차 — 짝 워크트리 하나에서 트랙 하나를 맡고, 기록은 자기 진행 파일에 쓴다. 종료 때 닫기 전 기록을 한다. 기획 트랙(plan- 워크트리에서 기획 문서 작성)과 시험 세션(test- 워크트리에서 커밋 없는 시험)도 맡는다. Use when 짝 워크트리 창에서 트랙 작업·기획 문서 작성·커밋 없는 시험을 시작하거나 마칠 때. 트리거 — "작업 세션 시작", "작업 세션 종료", "트랙 시작", "트랙 마무리", "이 워크트리에서 작업", "기획 트랙", "기획 문서 작성", "시험 세션 시작", "시험 세션 종료". 쓰지 않는 때 — 관제 창에서 트랙·세션을 새로 열거나 여러 트랙을 정리할 때(session-kit:control-session).
 ---
 
 # 작업 세션
 
 작업 세션은 짝 워크트리 하나에서 트랙 하나만 맡는다.
 통합 세션(관제 창, [control-session](../control-session/SKILL.md))이 트랙을 열고 정리한다.
-작업 세션은 관제를 하지 않는다. 다른 트랙 현황은 `/pair-status` 커맨드로 보기만 한다.
+작업 세션은 관제를 하지 않는다. 다른 트랙 현황은 `/session-kit:pair-status` 커맨드로 보기만 한다.
 작업 세션의 기록 자리는 자기 진행 파일이다. 공유 메모리는 자기 토픽 파일과 `MEMORY.md` 의 자기 줄만 고친다.
 워크트리가 없는 트랙(협의 · 단발)은 이 스킬이 맡지 않는다. [TRACK_OPEN.md](../control-session/TRACK_OPEN.md) 「협의 · 단발 트랙 개설」 절을 따른다.
 
@@ -17,10 +17,10 @@ description: 작업 세션 시작·종료 절차 — 짝 워크트리 하나에�
 
 | 할 일 | 먼저 읽을 파일 |
 | - | - |
-| 폴더 접미사가 `plan-` 으로 시작하는 창의 모든 일 | `~/.claude/skills/work-session/PLAN_TRACK.md`([PLAN_TRACK.md](PLAN_TRACK.md)) |
-| 폴더 접미사가 `test-` 로 시작하는 창의 모든 일 | `~/.claude/skills/work-session/TEST_SESSION.md`([TEST_SESSION.md](TEST_SESSION.md)) |
-| `<기본 브랜치>` 로 가는 MR · PR · 병합 | `~/.claude/skills/work-session/MERGE.md`([MERGE.md](MERGE.md)) |
-| `decide.mjs` 를 처음 쓴다 | `~/.claude/skills/control-session/DECISIONS.md`([DECISIONS.md](../control-session/DECISIONS.md)) |
+| 폴더 접미사가 `plan-` 으로 시작하는 창의 모든 일 | `${CLAUDE_SKILL_DIR}/PLAN_TRACK.md`([PLAN_TRACK.md](PLAN_TRACK.md)) |
+| 폴더 접미사가 `test-` 로 시작하는 창의 모든 일 | `${CLAUDE_SKILL_DIR}/TEST_SESSION.md`([TEST_SESSION.md](TEST_SESSION.md)) |
+| `<기본 브랜치>` 로 가는 MR · PR · 병합 | `${CLAUDE_SKILL_DIR}/MERGE.md`([MERGE.md](MERGE.md)) |
+| `decide.mjs` 를 처음 쓴다 | `${CLAUDE_PLUGIN_ROOT}/skills/control-session/DECISIONS.md`([DECISIONS.md](../control-session/DECISIONS.md)) |
 
 - 파일을 읽지 못하면, 멈추고 사용자에게 알린다.
 - 대화가 압축된 뒤 그 파일의 본문이 보이지 않으면, 다음 행동 전에 다시 읽는다.
@@ -51,7 +51,7 @@ description: 작업 세션 시작·종료 절차 — 짝 워크트리 하나에�
 진행 파일 「결정 기록」 절의 표시 구역은 그 사본이다.
 
 ```
-node ~/.claude/skills/control-session/decide.mjs add <접미사> '<결정>'
+node "${CLAUDE_PLUGIN_ROOT}/skills/control-session/decide.mjs" add <접미사> '<결정>'
 ```
 
 - 정한 즉시 `add` 로 적는다. 다른 트랙에 걸친 결정이면, 그 트랙의 이름으로도 적는다.
@@ -62,7 +62,7 @@ node ~/.claude/skills/control-session/decide.mjs add <접미사> '<결정>'
 - 본문은 작은따옴표로 감싼다. 왜: 큰따옴표 안의 백틱과 `$` 는 셸이 실행한다.
 - 태스크를 시작할 때마다 자기 결정 기록을 다시 읽는다. 파일이 없으면, 아직 결정이 없다.
   - 왜: 다른 창이 이 트랙의 결정을 적을 수 있다. 알림 훅은 이 창에 입력이 있을 때만 알린다.
-    - 입력 없이 이어서 일하는 동안에는 알림이 오지 않는다. 훅을 걸지 않은 환경도 있다.
+    - 입력 없이 이어서 일하는 동안에는 알림이 오지 않는다.
   - 새 결정이 요구를 더하면, 요구 표에 한 행을 더한다.
 - 대화에 `결정 기록 · 트랙` 으로 시작하는 알림이 들어오면, 하던 일과 맞는지 먼저 본다.
   - 하던 일과 어긋나면, 사용자에게 알린다.
@@ -108,9 +108,11 @@ node ~/.claude/skills/control-session/decide.mjs add <접미사> '<결정>'
 
 1. 현황판 스크립트를 1회 실행한다.
    ```
-   node ~/.claude/skills/control-session/pair-status.mjs
+   node "${CLAUDE_PLUGIN_ROOT}/skills/control-session/pair-status.mjs"
    ```
    - 스크립트는 control-session 폴더의 것을 그대로 쓴다. 복사하지 않는다.
+   - 키트의 스크립트를 돌릴 때는 종료코드를 찍는 명령을 덧붙이지 않는다. 실패하면, 도구 결과에 종료코드가 나온다.
+     - 왜: `$LASTEXITCODE` 같은 변수를 덧붙이면, 승인 창이 뜰 수 있다.
    - 종료코드가 1 이면, `ERROR:` 줄을 사용자에게 보인다.
      - 첫 줄이 `ERROR:` 이면, 설정이나 폴더가 틀렸다. 멈춘다.
      - 첫 줄이 `내 차례` 로 시작하면, 일부만 실패했다. 실패한 것이 이 트랙의 레포나 결정 기록이면, 멈춘다. 아니면, 계속한다.
@@ -133,7 +135,7 @@ node ~/.claude/skills/control-session/decide.mjs add <접미사> '<결정>'
    - 기획 트랙이면, 자기 워크트리의 같은 경로를 쓴다.
    - 진행 파일이 여럿이면, 「메타」 `브랜치` 가 이 워크트리의 브랜치와 같은 파일이 이 트랙의 것이다.
      - 같은 파일이 없거나 여럿이면, 사용자에게 어느 트랙인지 묻는다.
-   - 진행 파일이 없으면, 템플릿 `~/.claude/skills/work-session/PROGRESS_TEMPLATE.md` 로 만든다.
+   - 진행 파일이 없으면, 템플릿 `${CLAUDE_SKILL_DIR}/PROGRESS_TEMPLATE.md` 로 만든다.
      - 「메타」와 요구 표는 [TRACK_OPEN.md](../control-session/TRACK_OPEN.md) 「트랙 개설」 3~5 단계로 채운다.
    - 결정 기록도 읽는다. 자리는 위 「결정 기록」 절이다. 표시 구역의 사본보다 이 파일이 최신이다.
    - 「태스크」 표가 템플릿 자리표시뿐이면, 할 일로 채운다.
@@ -212,7 +214,7 @@ node ~/.claude/skills/control-session/decide.mjs add <접미사> '<결정>'
    - 열린 질문은 여기에 옮겨 적지 않는다. 5 단계의 `export` 가 표시 구역에 넣는다.
 5. 아래 「닫기 전 기록」을 한다. 그다음 `export` 를 돌린다.
    ```
-   node ~/.claude/skills/control-session/decide.mjs export <접미사>
+   node "${CLAUDE_PLUGIN_ROOT}/skills/control-session/decide.mjs" export <접미사>
    ```
    - 종료코드가 1 이면, `ERROR:` 줄을 사용자에게 보인다. 옮겼다고 보고하지 않는다.
    - 결정 기록이 없는데 표시 구역에 기록이 있다는 오류이면, 3 단계의 이미 닫은 트랙이다. 거기서 정한 대로 한다.

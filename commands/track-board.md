@@ -1,9 +1,9 @@
 ---
 name: track-board
-description: 현황 칸 띄우기 — 트랙 진행 표가 주기적으로 갱신되는 herdr 칸을 띄운다. 이미 떠 있으면 그 탭으로 옮긴다. herdr 안의 어느 창에서나 부른다(Windows). 트리거 — "현황 칸 띄워 줘", "현황 칸 열어 줘", "현황판 띄워 줘". 현황을 이 대화에 글로 보고하는 일은 pair-status 가 맡는다.
+description: 현황 칸 띄우기 — 트랙 진행 표가 주기적으로 갱신되는 herdr 칸을 띄운다. 이미 떠 있으면 그 탭으로 옮긴다. herdr 안의 어느 창에서나 부른다(Windows). 트리거 — "현황 칸 띄워 줘", "현황 칸 열어 줘", "현황판 띄워 줘". 현황을 이 대화에 글로 보고하는 일은 session-kit:pair-status 가 맡는다.
 ---
 
-# /track-board — 현황 칸 띄우기
+# /session-kit:track-board — 현황 칸 띄우기
 
 herdr 안의 어느 창에서나 부른다. 관제 창이 아니어도 된다.
 이 커맨드는 herdr 탭만 다룬다. 표를 대화에 옮기지 않는다.
@@ -12,16 +12,19 @@ herdr 안의 어느 창에서나 부른다. 관제 창이 아니어도 된다.
 
 1. 스크립트를 1회 실행한다. 스크립트를 복사하지 않는다.
    ```
-   node ~/.claude/skills/control-session/track-board.mjs --open
+   node "${CLAUDE_PLUGIN_ROOT}/skills/control-session/track-board.mjs" --open
    ```
+   - 위 명령의 경로가 `$` 로 시작하면, 실행하지 않는다. 멈추고 플러그인 경로가 풀리지 않았다고 사용자에게 알린다.
    - 스크립트는 지금 폴더를 담은 작업공간을 고른다. 사용자가 작업공간 이름을 말하면, `--workspace <이름>` 을 붙인다.
    - 출력을 파이프로 넘기지 않는다. 종료코드로 판정한다.
+   - 명령 뒤에 종료코드를 찍는 명령을 덧붙이지 않는다. 실패하면, 도구 결과에 종료코드가 나온다.
+     - 왜: `$LASTEXITCODE` 같은 변수를 덧붙이면, 승인 창이 뜰 수 있다.
    - 종료코드가 1 이면, `ERROR:` 줄을 사용자에게 그대로 보인다. 멈춘다. 다시 실행하지 않는다.
    - `--open` 은 Windows 에서만 돈다. 다른 OS 이면, 사용자에게 `--watch` 직접 실행을 안내한다.
 
 ## Step 2: 보고
 
 스크립트가 쓴 한 줄만 보고한다.
-표의 칸과 상태의 뜻은 `~/.claude/skills/control-session/TRACK_BOARD.md` 의 「칸」 · 「상태」 절에 있다. 여기에 옮겨 적지 않는다.
+표의 칸과 상태의 뜻은 `${CLAUDE_PLUGIN_ROOT}/skills/control-session/TRACK_BOARD.md` 의 「칸」 · 「상태」 절에 있다. 여기에 옮겨 적지 않는다.
 
 완료 기준: 종료코드가 0 이고, 결과 한 줄이 보고에 있다.

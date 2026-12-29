@@ -18,7 +18,7 @@
 
 절차:
 
-1. `node ~/.claude/skills/control-session/pair-status.mjs` 를 한 번 돌린다.
+1. `/session-kit:pair-status` 를 한 번 부른다.
 2. 진행 중인 다른 트랙이 있으면 트랙 개설을 제안한다.
    - 판정 0: `HERDR_ENV=1` 이면 `herdr agent list` 를 쓴다.
      - 레포 폴더(`<app>-web*` · `<app>-api*`)를 cwd 로 둔 다른 세션을 본다.
@@ -43,28 +43,28 @@
 - 열지 묻지 않는다. 기록을 만든 뒤 한 줄로 알린다.
   - 예: 「'주문' 가닥의 협의 트랙으로 기록했습니다.」
   - 이유: 워크트리도 새 창도 만들지 않는다. 일은 지금 창에서 한다.
-- 절차: `~/.claude/skills/control-session/TRACK_OPEN.md` 의 「협의 · 단발 트랙 개설」.
+- 절차: `session-kit:control-session` 스킬의 「협의 · 단발 트랙 개설」 절.
 
 워크트리를 쓰는 일:
 
 - 원본 창에서 경로만 바꿔 워크트리를 고치지 않는다.
 - 관제 창이 herdr 로 그 워크트리 세션을 열어 주겠다고 먼저 제안한다.
-  - 절차: `~/.claude/skills/control-session/TRACK_OPEN.md` 의 「기존 워크트리에서 작업 세션 열기」.
+  - 절차: `session-kit:control-session` 스킬의 「기존 워크트리에서 작업 세션 열기」 절.
   - 첫 지시까지만 보낸다. 그 뒤는 사용자가 그 창과 직접 대화한다.
 - 사용자가 이 창에서 하라고 하면, 그 트랙의 진행 파일 `docs/plans/<slug>.progress.md` 에 진행 행을 둔다.
   - 자리: 설정 `homeRepo` 레포의 그 트랙 워크트리다. `homeRepo` 가 없으면, `repos` 의 첫 항목이다.
   - 그 트랙에 그 레포의 워크트리가 없으면, `repos` 순서로 그 트랙의 첫 워크트리를 쓴다.
   - 이 값은 Claude 가 `~/.claude/session-kit/config.json` 을 열어 읽는다.
-- 진행 파일이 없으면 `work-session` 의 시작 절차로 만든다.
+- 진행 파일이 없으면 `session-kit:work-session` 스킬의 「시작 절차」 절로 만든다.
 - 이유: 진행 파일이 없으면 다른 창의 현황에 doing 으로 보이지 않는다.
 
 코드 · 기획 · 시험 트랙을 제안하는 방법:
 
 - 제안은 한 문장으로 한다. 이유 · 종류 · 가닥과 「열까요?」를 넣는다.
-  - 종류는 `control-session` 의 「종류를 고른다」 표에서 고른다.
+  - 종류는 `session-kit:control-session` 스킬의 「종류를 고른다」 표에서 고른다.
   - 가닥은 설정 `streams` 의 `title` 로 말한다. 맞는 가닥이 없으면 가닥을 빼고 말한다.
   - 예: 「B 트랙이 진행 중이라 '주문' 가닥의 코드 트랙으로 여는 편이 좋겠습니다. 열까요?」
-- 사용자가 예라고 하면 `control-session` 의 「트랙 개설」 절차를 따른다.
+- 사용자가 예라고 하면 `session-kit:control-session` 스킬의 「트랙 개설」 절차를 따른다.
   - 요구 표는 그 절차의 워크트리 승인 때 함께 보인다. 승인을 따로 더 받지 않는다.
 - 사용자가 아니오라고 하면 원본 창에서 진행한다.
 <!-- api 원본에만 — 시작 -->

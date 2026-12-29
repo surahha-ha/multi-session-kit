@@ -2,6 +2,7 @@
 
 [SKILL.md](SKILL.md) 의 「트랙 종료」가 이 파일을 부른다. 「결정 기록」 · 「세션 규칙」 · 「닫기 전 기록」은 SKILL.md 에 있다.
 시작 전에 SKILL.md 「닫을 때 꼭 지킬 줄」을 확인한다. 자리표시(`<app>-web` 등)의 뜻은 SKILL.md 「이름과 설정」 절이다.
+`<KIT>` 은 이 문서가 든 폴더의 위 폴더(`skills`)다. 절대 경로로 바꿔 쓴다.
 
 ## 트랙 종료 — 인수 검증
 
@@ -31,7 +32,7 @@
 1. 그 워크트리에 `working` 세션이 있으면, 멈춘 뒤에 한다. 왜: `export` 가 그 세션의 진행 파일을 고친다.
 2. `export` 를 돌린다. 트랙 이름은 [DECISIONS.md](DECISIONS.md) 「트랙 이름」 표를 따른다.
    ```
-   node ~/.claude/skills/control-session/decide.mjs export <트랙>
+   node "<KIT>/control-session/decide.mjs" export <트랙>
    ```
 3. 마지막 줄이 `열린 질문 0` 으로 끝나면, 조건을 채웠다.
 4. 1개 이상이면, 닫지 않는다. 진행 파일 표시 구역의 `- Q` 줄을 사용자에게 보인다. 질문마다 하나를 한다.
@@ -239,9 +240,9 @@ Windows 전용이다. `git worktree remove` 뒤 빈 폴더가 `Device or resourc
 
 1. 원인을 짐작하지 않는다. 그 폴더를 cwd 로 둔 프로세스를 읽는다.
    ```
-   powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<HOME>/.claude/skills/control-session/find-cwd.ps1" -Needle <워크트리 폴더 이름>
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<KIT>/control-session/find-cwd.ps1" -Needle <워크트리 폴더 이름>
    ```
-   - `<HOME>` 은 사용자 홈 폴더의 절대 경로다. `/` 로 쓴다.
+   - `<KIT>` 을 바꾼 절대 경로는 `/` 로 쓴다.
    - 출력 줄: `<PID> <프로세스 이름> cwd=<경로>`. 마지막 줄 `unreadable` 은 읽지 못한 프로세스 수다.
    - 읽기 전용이다. 종료코드 0 이어야 한다.
 2. 찾은 프로세스를 사용자에게 표로 보인다. 표 칸: PID · 이름 · 시작 시각 · 부모 PID 생존 여부.

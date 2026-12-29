@@ -23,11 +23,13 @@
 
 ## 명령
 
+`<KIT>` 은 이 문서가 든 폴더의 위 폴더(`skills`)다. 절대 경로로 바꿔 쓴다.
+
 ```
-node ~/.claude/skills/control-session/decide.mjs ask    <트랙> '<질문>' [--to '<상대>']
-node ~/.claude/skills/control-session/decide.mjs answer <트랙> Q3 '<답>' [--replaces D2]
-node ~/.claude/skills/control-session/decide.mjs add    <트랙> '<결정>' [--replaces D2]
-node ~/.claude/skills/control-session/decide.mjs export <트랙>
+node "<KIT>/control-session/decide.mjs" ask    <트랙> '<질문>' [--to '<상대>']
+node "<KIT>/control-session/decide.mjs" answer <트랙> Q3 '<답>' [--replaces D2]
+node "<KIT>/control-session/decide.mjs" add    <트랙> '<결정>' [--replaces D2]
+node "<KIT>/control-session/decide.mjs" export <트랙>
 ```
 
 | 언제 | 할 일 |
@@ -55,7 +57,7 @@ node ~/.claude/skills/control-session/decide.mjs export <트랙>
 - 다른 창이 맡은 트랙의 답을 적으면, 그 창은 다음 입력 때 알림 훅으로 받는다.
   - 그 창이 답을 기다리며 멈춰 있으면, 그 창에 아무 말이나 입력해 달라고 사용자에게 말한다. 예: 「이어서 진행」.
     - 왜: 훅은 입력이 있을 때만 돈다. 멈춘 창은 답이 온 것을 모른다.
-  - 훅을 걸지 않은 환경이면, 그 창에 답을 알려 달라고 사용자에게 말한다.
+  - 알림은 트랙의 워크트리에서 연 창에만 닿는다. 다른 폴더의 창이면, 그 창에 답을 알려 달라고 사용자에게 말한다.
   - 훅은 창마다 본 기록을 `<기록 폴더>` 옆의 `seen/` 에 적는다. 이 파일은 지워도 된다.
 - 태스크 표에 `D<번호>` 로 시작하는 막힘 행을 새로 만들지 않는다. `ask` 를 쓴다.
   - 그런 행이 이미 있는 옛 진행 파일은 그대로 둔다. 현황이 「결정 대기」로 센다.

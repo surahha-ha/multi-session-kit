@@ -78,7 +78,7 @@
 2. 이 문서 머리에 R 을 옮긴 문서의 링크를 단다.
 3. 이 문서를 같은 레포 `docs/archive/` 로 옮긴다.
 
-- 절차의 상세는 `work-session` 스킬 `PLAN_TRACK.md` 의 「종료」 절이다.
+- 절차의 상세는 `session-kit:work-session` 스킬의 `PLAN_TRACK.md` 「종료」 절이다.
 
 ## 이력
 

@@ -1,0 +1,5 @@
+{
+  "name": "session-kit",
+  "description": "Claude Code 창을 관제 · 작업 · 기획 · 시험 역할로 나누고, 트랙의 상태와 결정을 창끼리 잇는다.",
+  "author": { "name": "surah" }
+}
