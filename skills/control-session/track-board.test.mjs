@@ -1,16 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
+import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   normPath, tabLabelsByPath, tabCell, formatTime, parseReflogOldest, startCell,
   pickMr, mrCell, judgeStatus, displayWidth, boardLines, renderTable, parseArgs,
   formatClock, headLine, BOARD_TAB, descendants, planOpen, pickWorkspace, boardCommand, boardSettings, mrQuery,
-  prQuery, githubHeaders, mrIntervalMs, fromGithubPulls,
+  prQuery, githubHeaders, mrIntervalMs, fromGithubPulls, boardTurn, boardTurnLines, clip,
 } from './track-board.mjs';
+import { collectRows } from './pair-status.mjs';
 import { isPushed } from './track-state.mjs';
 
 // ---- settings: 작업공간의 선택 키 baseBranch · gitlab · github ----
@@ -340,6 +342,8 @@ test('displayWidth: Hangul takes two columns', () => {
   assert.equal(displayWidth('abc'), 3);
   assert.equal(displayWidth('끝'), 2);
   assert.equal(displayWidth('MR 열림'), 7);
+  assert.equal(displayWidth('🎉 ✅'), 5); // 이모지도 두 칸이다
+  assert.equal(displayWidth('… · → ✓'), 7);
 });
 
 test('renderTable: columns line up by display width; last column not padded', () => {
@@ -428,6 +432,44 @@ test('boardLines: 원본 폴더는 upstream 이 아니라 origin/<브랜치> 로
   assert.equal(cell({}, same, [mrOf(1, 'opened', HEAD)]), 'MR 열림');
   assert.equal(cell({}, same, [mrOf(1, 'merged', HEAD)]), '병합됨');
   assert.equal(cell({}, null), '?'); // 레포를 읽지 못했다
+});
+
+// ---- 표 앞의 「내 차례」 ----
+
+test('boardTurn: 합쳐서 병합한 트랙은 할 일이 없다. MR 이 열려 있고 로컬과 원격이 같으면 병합 승인, 보내지 않은 것이 있으면 커밋 · 푸시다', () => {
+  const own = { file: 'x.progress.md', meta: { branch: 'feat/x' }, counts: { done: 1, total: 1, decide: 0 }, requirements: [], openChecks: 0 };
+  const web = (over) => side({ facts: { inBase: false, sha: HEAD, deploys: {} }, date: '2026-01-04', progress: [own], ...over });
+  const asked = (over, mrs, baseBranch = 'develop') => {
+    const rows = [{ suffix: 'x', sides: { web: web(over) }, track: { kind: '코드', due: null } }];
+    return boardTurn({ rows, solos: [], decisions: [], lost: false }, { mrs, baseBranch, today: '2026-01-10' }).turns.map((t) => t.what);
+  };
+  const yes = ['병합 승인'];
+  assert.deepEqual(asked({}, {}), yes); // MR 원천이 없다
+  assert.deepEqual(asked({}, { web: [mrOf(1, 'opened', HEAD)] }), yes);
+  assert.deepEqual(asked({ untracked: 1 }, { web: [mrOf(1, 'opened', HEAD)] }), ['커밋 · 푸시']);
+  assert.deepEqual(asked({ facts: { inBase: false, sha: OTHER, deploys: {} } }, { web: [mrOf(1, 'opened', OTHER)] }), ['커밋 · 푸시']); // 푸시하지 않은 커밋이 있다
+  assert.deepEqual(asked({}, { web: [mrOf(1, 'merged', HEAD)] }), []);
+  assert.deepEqual(asked({}, { web: [mrOf(1, 'merged', OTHER)] }), yes); // 병합한 뒤 커밋을 더했다
+  assert.deepEqual(asked({}, { web: [mrOf(1, 'merged', HEAD)] }, 'main'), yes); // 다른 브랜치로 병합했다
+});
+
+test('clip: 화면 너비로 자르고 … 을 붙인다. 한글은 두 칸이다', () => {
+  assert.equal(clip('abcdef', 6), 'abcdef');
+  assert.equal(clip('abcdefg', 6), 'abcde…');
+  assert.equal(clip('쿠폰칸', 6), '쿠폰칸');
+  assert.equal(clip('쿠폰칸a', 6), '쿠폰…');
+  assert.equal(clip('a쿠폰칸', 6), 'a쿠폰…');
+});
+
+test('boardTurnLines: 계속 띄울 때만 7건으로 줄이고 폭에 맞춰 자른다', () => {
+  const turn = { turns: Array.from({ length: 9 }, (_, i) => ({ name: 'cart', what: `질문 Q${i + 1}`, when: '오늘', text: '쿠폰 칸을 어디에 두나?' })), waits: [], unread: [] };
+  const once = boardTurnLines(turn, { failed: false, watch: false, columns: 20 });
+  assert.equal(once.length, 10);
+  assert.equal(once[9], '  cart · 질문 Q9 · 오늘: 쿠폰 칸을 어디에 두나?');
+  const watch = boardTurnLines(turn, { failed: false, watch: true, columns: 20 });
+  assert.deepEqual([watch.length, watch[0], watch[7], watch[8]], [9, '내 차례 9건', '  cart · 질문 Q7 · …', '  … 외 2건']);
+  assert.equal(boardTurnLines(turn, { failed: false, watch: true, columns: undefined })[7], '  cart · 질문 Q7 · 오늘: 쿠폰 칸을 어디에 두나?');
+  assert.deepEqual(boardTurnLines({ turns: [], waits: [], unread: [] }, { failed: true, watch: true }), ['내 차례 없음 (못 읽은 것 있음)']);
 });
 
 // ---- head line ----
@@ -615,6 +657,9 @@ test('boardCommand: goes to the original folder, then runs the absolute script p
 
 const SCRIPT = fileURLToPath(new URL('./track-board.mjs', import.meta.url));
 
+// 명령이 끝난 뒤에도 git 자식이 잠깐 폴더를 잡는다. rmSync 는 이때의 EPERM 을 다시 시도하지 않는다.
+const CLEAN = { recursive: true, force: true, maxRetries: 20, retryDelay: 50 };
+
 /** 레포가 없는 작업공간 personal 에서 스크립트를 돌린다. use 는 임시 폴더를 받아 돌릴 스크립트 경로로 run 을 부른다. */
 function runInEmptyWorkspace(args, use = (root, run) => run(SCRIPT)) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'track-board-'));
@@ -654,13 +699,52 @@ test('실행: 레포 0개라도 워크트리 없는 트랙이 있으면 표를 �
     writeFileSync(path.join(root, 'personal', 'tracks', 'price.progress.md'), '## 메타\n\n| 항목 | 값 |\n| - | - |\n| 종류 | 협의 |\n| 기한 | 2026-01-05 |\n');
     const r = spawnSync(process.execPath, [SCRIPT], { cwd: root, env: envWithPath(root, { SESSION_KIT_CONFIG: file }), encoding: 'utf8', windowsHide: true, timeout: 20000 });
     assert.deepEqual(trackCells(r.stdout), [['price', '-', '기한 01-05']]);
+    // 머리 줄 다음, 표 앞이다
+    assert.match(r.stdout, /^track-board \| .*\n내 차례 1건\n {2}price · 기한 지난 협의 · \d+일 지남\n못 읽음: price \(진행 파일 price\.progress\.md 의 태스크 표\)\n탭 이름 /);
     assert.equal(r.status, 0);
+    // 결정 기록만 남아도 「레포 없음」 한 줄로 끝내지 않는다
+    unlinkSync(path.join(root, 'personal', 'tracks', 'price.progress.md'));
+    writeFileSync(path.join(root, 'personal', 'tracks', 'price.decisions.md'), '- Q1 · 2026-01-02 09:00 — 남은 질문인가?\n');
+    const left = spawnSync(process.execPath, [SCRIPT], { cwd: root, env: envWithPath(root, { SESSION_KIT_CONFIG: file }), encoding: 'utf8', windowsHide: true, timeout: 20000 });
+    assert.match(left.stdout, /\n내 차례 1건\n {2}price \(트랙 없음\) · 질문 Q1 · \d+일 전: 남은 질문인가\?\n탭 이름 /);
+    // 한 번만 실행할 때는 7건으로 줄이지 않는다
+    writeFileSync(path.join(root, 'personal', 'tracks', 'price.decisions.md'), Array.from({ length: 9 }, (_, i) => `- Q${i + 1} · 2026-01-02 09:00 — 질문 ${i + 1}\n`).join(''));
+    const all = spawnSync(process.execPath, [SCRIPT], { cwd: root, env: envWithPath(root, { SESSION_KIT_CONFIG: file }), encoding: 'utf8', windowsHide: true, timeout: 20000 });
+    assert.match(all.stdout, /\n내 차례 9건\n(?: {2}price .*\n){9}탭 이름 /);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });
 
-test('실행: 병합된 트랙을 병합됨으로 보이고, 레포 하나가 실패하면 표 아래 ERROR 줄과 종료코드 1', () => {
+test('실행: --watch 는 내 차례를 7건까지 보이고 줄을 터미널 폭에 맞춘다', async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'track-board-'));
+  try {
+    const file = path.join(root, 'config.json');
+    writeFileSync(file, JSON.stringify({ workspaces: { personal: { root, repos: [] } } }));
+    mkdirSync(path.join(root, 'personal', 'tracks'), { recursive: true });
+    writeFileSync(path.join(root, 'personal', 'tracks', 'price.decisions.md'), Array.from({ length: 9 }, (_, i) => `- Q${i + 1} · 2026-01-02 09:00 — 쿠폰 칸을 결제 화면과 장바구니 가운데 어디에 두나?\n`).join(''));
+    const columns = path.join(root, 'columns.cjs');
+    writeFileSync(columns, 'process.stdout.columns = 50;'); // 파이프에는 폭이 없다
+    const child = spawn(process.execPath, ['-r', columns, SCRIPT, '--watch', '60'], { cwd: root, env: envWithPath(root, { SESSION_KIT_CONFIG: file }), windowsHide: true });
+    const closed = new Promise((resolve) => child.on('close', resolve));
+    let out = '';
+    await new Promise((resolve) => {
+      child.stdout.setEncoding('utf8').on('data', (d) => { out += d; if (/\n탭 이름 .*\n/.test(out)) resolve(); });
+      closed.then(resolve);
+    });
+    child.kill();
+    await closed;
+    const lines = out.split('\n').slice(1, 10);
+    assert.equal(lines[0], '내 차례 9건');
+    for (const line of lines.slice(1, 8)) assert.match(line, /^ {2}price \(트랙 없음\) · 질문 Q\d · .*…$/);
+    assert.deepEqual(lines.filter((l) => displayWidth(l) > 50), []);
+    assert.equal(lines[8], '  … 외 2건');
+  } finally {
+    await rm(root, CLEAN);
+  }
+});
+
+test('실행: 병합된 트랙을 병합됨으로 보이고, 레포 하나가 실패하면 표 아래 ERROR 줄과 종료코드 1', async () => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'track-board-'));
   try {
     const g = (...args) => execFileSync('git', ['-C', path.join(root, 'shop-web'), '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { windowsHide: true });
@@ -678,13 +762,52 @@ test('실행: 병합된 트랙을 병합됨으로 보이고, 레포 하나가 �
     const r = spawnSync(process.execPath, [SCRIPT], { cwd: root, env: envWithPath(gitDir, { SESSION_KIT_CONFIG: file }), encoding: 'utf8', windowsHide: true, timeout: 20000 });
     assert.deepEqual(trackCells(r.stdout), [['(root)', 'web', '진행'], ['cart', 'web', '병합됨 · 정리 필요']]);
     assert.match(r.stdout.trimEnd().split('\n').at(-1), /^ERROR: api: git -C .*shop-api /);
+    assert.equal(r.stdout.split('\n')[1], '내 차례 없음 (못 읽은 것 있음)');
     assert.equal(r.status, 1);
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    await rm(root, CLEAN);
   }
 });
 
-test('실행: 원본 폴더의 상태는 origin/<브랜치> 와 견준다 — 앞선 커밋이 있으면 진행, 뒤처졌으면 푸시됨', () => {
+test('합쳐서 병합하고 원격 브랜치를 지운 트랙: MR 을 모르면 지워졌다고 알리고, MR 의 sha 가 맞으면 할 일이 없다', async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'track-board-'));
+  try {
+    const at = (dir, ...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    const web = path.join(root, 'shop-web');
+    const cart = path.join(root, 'shop-web-cart');
+    const remote = path.join(root, 'remote.git');
+    mkdirSync(web);
+    at(root, 'init', '-q', '--bare', '-b', 'develop', remote);
+    at(web, 'init', '-q', '-b', 'develop');
+    at(web, 'commit', '-q', '--allow-empty', '--no-verify', '-m', 'init');
+    at(web, 'remote', 'add', 'origin', remote);
+    at(web, 'push', '-q', '--no-verify', '-u', 'origin', 'develop');
+    at(web, 'worktree', 'add', '-q', '-b', 'feat/cart', cart);
+    mkdirSync(path.join(cart, 'docs', 'plans'), { recursive: true });
+    writeFileSync(path.join(cart, 'docs', 'plans', 'cart.progress.md'), '## 메타\n\n| 항목 | 값 |\n| - | - |\n| 브랜치 | feat/cart |\n\n## 태스크\n\n| 태스크 | 상태 |\n| - | - |\n| T1 | 완료 |\n');
+    at(cart, 'add', '-A');
+    at(cart, 'commit', '-q', '--no-verify', '-m', 'a');
+    at(cart, 'push', '-q', '--no-verify', '-u', 'origin', 'feat/cart');
+    const look = async (mrs) => {
+      const data = await collectRows({ name: 'shop', root, repos: [{ name: 'shop-web', side: 'web' }], baseBranch: 'develop' });
+      const side = data.rows.find((r) => r.suffix === 'cart').sides.web;
+      return { status: judgeStatus(side, side.facts, mrs.web?.[0]), lines: boardTurnLines(boardTurn(data, { mrs, baseBranch: 'develop', today: '2026-01-10' }), { failed: false }) };
+    };
+    const head = at(cart, 'rev-parse', 'HEAD').trim();
+    const merged = { web: [{ ...mrOf(1, 'merged', head), source_branch: 'feat/cart' }] };
+    assert.match((await look({})).lines[1], /^ {2}cart · 병합 승인 · /);
+    at(web, 'merge', '-q', '--squash', 'feat/cart');
+    at(web, 'commit', '-q', '--no-verify', '-m', 'squash');
+    at(web, 'push', '-q', '--no-verify', 'origin', 'develop', ':feat/cart');
+    at(web, 'fetch', '-q', '--prune');
+    assert.deepEqual(await look({}), { status: '진행', lines: ['내 차례 1건', '  cart · 커밋 · 푸시: web(원격 브랜치 지워짐)'] });
+    assert.deepEqual(await look(merged), { status: '병합됨', lines: ['내 차례 없음'] });
+  } finally {
+    await rm(root, CLEAN);
+  }
+});
+
+test('실행: 원본 폴더의 상태는 origin/<브랜치> 와 견준다 — 앞선 커밋이 있으면 진행, 뒤처졌으면 푸시됨', async () => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'track-board-'));
   try {
     const repo = path.join(root, 'shop-web');
@@ -708,7 +831,7 @@ test('실행: 원본 폴더의 상태는 origin/<브랜치> 와 견준다 — �
     writeFileSync(path.join(repo, '.git', 'refs', 'remotes', 'origin', 'develop'), `${'1'.repeat(40)}\n`); // 없는 커밋이라 레포의 상태를 읽지 못한다
     assert.equal(state(), '?');
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    await rm(root, CLEAN);
   }
 });
 

@@ -2,13 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync, unlinkSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   parseWorktreePorcelain, suffixOf, pairWorktrees, parseStatusV2,
   sideFlags, sameBranch, rowFlags, formatSide,
-  parseProgressTable, formatProgress, isSingleRepoTrack, isPendingDecision,
+  parseProgressTable, formatProgress, isSingleRepoTrack, isPendingDecision, turnState,
 } from './pair-status.mjs';
 
 const WEB_PORCELAIN = [
@@ -391,21 +392,31 @@ function makeWorkspace(root, sides, keys = {}) {
 
 const runCli = (env, cwd, args = [], script = SCRIPT) => spawnSync(process.execPath, [script, ...args], { cwd, env, encoding: 'utf8', windowsHide: true });
 
-/** 출력의 머리 1줄을 떼고 날짜를 지운다. 나머지는 그대로 비교한다. */
-const body = (out) => out.trimEnd().split(/\r?\n/).slice(1).map((l) => l.replace(/ \d{4}-\d{2}-\d{2}$/, ' DATE'));
+/** 출력의 줄들. `pair status` 줄에서 나눈다: { top: 「내 차례」, rest: 그 아래 }. */
+function split(out) {
+  const lines = out.trimEnd().split(/\r?\n/);
+  const at = lines.findIndex((l) => l.startsWith('pair status |'));
+  return { top: lines.slice(0, at), rest: lines.slice(at + 1) };
+}
 
-function inTempDir(fn) {
+/** `pair status` 줄 아래의 줄들에서 날짜를 지운다. 나머지는 그대로 비교한다. */
+const body = (out) => split(out).rest.map((l) => l.replace(/ \d{4}-\d{2}-\d{2}$/, ' DATE'));
+
+// 명령이 끝난 뒤에도 git 자식이 잠깐 폴더를 잡는다. rmSync 는 이때의 EPERM 을 다시 시도하지 않는다.
+const CLEAN = { recursive: true, force: true, maxRetries: 20, retryDelay: 50 };
+
+async function inTempDir(fn) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'pair-status-'));
   try {
     fn(root);
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    await rm(root, CLEAN);
   }
 }
 
 test('실행: 레포 0개 -> 「레포 없음」 한 줄, 종료코드 0', () => inTempDir((root) => {
   const r = runCli(makeWorkspace(root, {}), root);
-  assert.equal(r.stdout, '레포 없음 (작업공간 shop)\n');
+  assert.equal(r.stdout, '내 차례 없음\n레포 없음 (작업공간 shop)\n');
   assert.equal(r.status, 0);
 }));
 
@@ -457,12 +468,13 @@ test('실행: 레포 3개 -> 끝 이름으로 묶고 없는 쪽은 -, 쪽 순서
   assert.equal(r.status, 0);
 }));
 
-/** 「메타」 표가 있는 진행 파일을 쓴다. rows 는 메타 행 { <이름>: <값> }, tasks 는 태스크 상태들이다. */
-function writeTrack(dir, file, rows, tasks = ['진행']) {
+/** 「메타」 표가 있는 진행 파일을 쓴다. rows 는 메타 행 { <이름>: <값> }, tasks 는 태스크 상태들, goals 는 요구 표의 줄들이다. */
+function writeTrack(dir, file, rows, tasks = ['진행'], goals = []) {
   mkdirSync(dir, { recursive: true });
   const meta = Object.entries(rows).map(([name, value]) => `| ${name} | ${value} |`);
   writeFileSync(path.join(dir, file), [
     '# 트랙 — 진행 파일', '', '## 메타', '', '| 항목 | 값 |', '| - | - |', ...meta, '',
+    '## 완료 기준', '', ...(goals.length > 0 ? ['| R | 요구 | 확인 방법 | 결과 |', '| - | - | - | - |', ...goals] : []), '',
     '## 태스크', '', '| ID | 태스크 | 상태 |', '| - | - | - |', ...tasks.map((s, i) => `| T${i + 1} | 일 | ${s} |`), '',
   ].join('\n'));
 }
@@ -519,6 +531,7 @@ test('실행: 레포 0개 + 워크트리 없는 트랙 -> 「레포 없음」 �
   writeTrack(path.join(root, 'shop', 'tracks'), 'price.progress.md', { 종류: '협의', 가닥: 'orders', 상대: '결제팀' });
   const r = runCli(env, root);
   assert.equal(r.stdout, [
+    '내 차례 없음',
     '레포 없음 (작업공간 shop)',
     'price (워크트리 없음)',
     '  track: 협의 | 상대 결제팀',
@@ -545,8 +558,90 @@ test('실행: 레포 하나가 실패해도 나머지를 보이고, ERROR 줄과
     '    state: 시작 전',
   ]);
   assert.match(lines.at(-1), /^ERROR: api: git -C .*shop-api /);
+  assert.deepEqual(split(r.stdout).top, ['내 차례 없음 (못 읽은 것 있음)']);
   assert.equal(r.status, 1);
 }));
+
+const QUESTION_LINES = ['- Q1 · 2026-01-02 14:03 — 쿠폰을 여러 장 쓸 수 있나?', '- D1 · 2026-01-02 14:05 · Q1 의 답 — 한 장만 쓴다'];
+
+/** 임시 작업공간의 결정 기록을 쓴다. */
+function writeDecisions(root, name, lines) {
+  mkdirSync(path.join(root, 'shop', 'tracks'), { recursive: true });
+  writeFileSync(path.join(root, 'shop', 'tracks', `${name}.decisions.md`), ['# 결정 기록', '', ...lines, ''].join('\n'));
+}
+
+test('실행: 맨 위에 내 차례 — 질문 · 눈 확인 · 병합 승인 · 지난 기한 · 마무리 필요 · 커밋 · 푸시를 모으고, 다른 트랙의 진행 파일은 넣지 않는다', () => inTempDir((root) => {
+  const env = makeWorkspace(root, { web: 'shop-web' });
+  const web = path.join(root, 'shop-web');
+  const remote = path.join(root, 'remote.git');
+  gitIn(root, 'init', '-q', '--bare', '-b', 'develop', remote);
+  gitIn(web, 'remote', 'add', 'origin', remote);
+  gitIn(web, 'push', '-q', '--no-verify', 'origin', 'develop');
+  const day = '2026-01-04T12:00:00';
+  for (const [name, tasks, goals] of [
+    ['cart', ['진행']],
+    ['checkout', ['완료'], ['| R1 | 할인 금액이 보인다 | 사용자 | |']],
+    ['refund', ['완료'], ['| R1 | 환불이 된다 | 사용자 | 확인함 |']],
+  ]) {
+    const dir = path.join(root, `shop-web-${name}`);
+    gitIn(web, 'worktree', 'add', '-q', '-b', `feat/${name}`, dir);
+    const plans = path.join(dir, 'docs', 'plans');
+    writeTrack(plans, `${name}.progress.md`, { 브랜치: `feat/${name}` }, tasks, goals);
+    writeTrack(plans, 'old.progress.md', { 브랜치: 'feat/old' }, ['막힘']); // 이미 병합한 다른 트랙의 파일
+    writeFileSync(path.join(plans, 'older.progress.md'), '## 메타\n\n| 브랜치 | feat/older |\n\n## 완료 기준\n\n| R | 요구 |\n');
+    gitIn(dir, 'add', '-A');
+    execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--no-verify', '-m', 'a'],
+      { windowsHide: true, env: { ...process.env, GIT_COMMITTER_DATE: day, GIT_AUTHOR_DATE: day } });
+    gitIn(dir, 'push', '-q', '--no-verify', 'origin', `feat/${name}`);
+  }
+  const search = path.join(root, 'shop-web-plan-search');
+  gitIn(web, 'worktree', 'add', '-q', '-b', 'docs/plan-search', search);
+  writeTrack(path.join(search, 'docs', 'plans'), 'search.progress.md', { 브랜치: 'docs/plan-search' }, ['완료']); // 커밋하지 않았다
+  const tracks = path.join(root, 'shop', 'tracks');
+  writeTrack(tracks, 'price.progress.md', { 종류: '협의', 상대: '결제팀', 기한: '2026-01-05' });
+  writeFileSync(path.join(tracks, 'memo.progress.md'), '## 메타\n\n| 종류 | 단발 |\n\n## 태스크\n\n| 태스크 | 상태 |\n| - | - |\n| T1 | 완료 |\n\n## 완료 기준\n\n- [x] 린트\n- [ ] 화면\n- [ ] 문구\n');
+  writeDecisions(root, 'cart', [...QUESTION_LINES, '- Q2 · 2026-01-03 09:00 · 상대 결제팀 — 주문 번호를 넣어 주나?', '- Q3 · 2026-01-03 09:01 — 쿠폰 칸을 어디에 두나?']);
+  writeDecisions(root, 'gone', ['- Q1 · 2026-01-01 09:00 — 남은 질문인가?']);
+  const r = runCli(env, root);
+  assert.deepEqual(split(r.stdout).top.map((l) => l.replace(/\d+일 /, 'N일 ')), [
+    '내 차례 7건',
+    '  gone (트랙 없음) · 질문 Q1 · N일 전: 남은 질문인가?',
+    '  cart · 질문 Q3 · N일 전: 쿠폰 칸을 어디에 두나?',
+    '  checkout · 눈 확인 R1 · N일 전: 할인 금액이 보인다',
+    '  refund · 병합 승인 · N일 전',
+    '  price · 기한 지난 협의 · N일 지남: 상대 결제팀',
+    '  plan-search · 커밋 · 푸시: web',
+    '  memo · 마무리 필요: 빈 항목 2개',
+    '상대 답 대기 1건',
+    '  cart · Q2 → 결제팀 · N일 전: 주문 번호를 넣어 주나?',
+  ]);
+  assert.equal(r.status, 0);
+}));
+
+test('실행: 결정 기록 하나를 읽지 못해도 나머지를 보이고, 못 읽음과 ERROR 줄을 적고 종료코드 1', () => inTempDir((root) => {
+  const env = makeWorkspace(root, { web: 'shop-web' });
+  gitIn(path.join(root, 'shop-web'), 'worktree', 'add', '-q', '-b', 'feat/cart', path.join(root, 'shop-web-cart'));
+  writeTrack(path.join(root, 'shop-web-cart', 'docs', 'plans'), 'cart.progress.md', { 브랜치: 'feat/cart' }, ['보류']);
+  writeTrack(path.join(root, 'shop', 'tracks'), 'memo.progress.md', { 종류: '단발' });
+  writeDecisions(root, 'memo', [...QUESTION_LINES, '- 손으로 적은 줄']);
+  const r = runCli(env, root);
+  assert.deepEqual(split(r.stdout).top, [
+    '내 차례 없음 (못 읽은 것 있음)',
+    '못 읽음: memo (결정 기록 5번째 줄), cart (진행 파일 cart.progress.md 의 태스크 표)',
+  ]);
+  const lines = body(r.stdout);
+  assert.ok(lines.includes('cart same=- DIRTY,UNPUSHED'));
+  assert.equal(lines.at(-1), 'ERROR: 결정 기록 memo: 5번째 줄: 결정 기록의 꼴이 아니다');
+  assert.equal(r.status, 1);
+}));
+
+test('turnState: 폴더가 지워진 워크트리는 미커밋 변경을 몰라 ? 다', () => {
+  const facts = { inBase: false, sha: 'a', deploys: {} };
+  const side = { branch: 'feat/cart', head: 'a', modified: 0, untracked: 0, facts };
+  assert.equal(turnState(side), '푸시됨');
+  assert.equal(turnState({ ...side, prunable: true }), '?');
+  assert.equal(turnState({ ...side, exists: false }), '?');
+});
 
 test('실행: 레포 3개 중 하나를 읽지 못하면, 남은 둘 중 한 쪽에만 있는 트랙에 UNPAIRED 를 붙이지 않는다', () => inTempDir((root) => {
   const env = makeWorkspace(root, { web: 'shop-web', api: 'shop-api', app: 'shop-app' });
@@ -572,13 +667,83 @@ test('실행: 레포의 상태만 읽지 못하면 행은 보이고 상태는 ?,
   assert.equal(r.status, 1);
 }));
 
-test('실행: 워크트리 없는 트랙의 파일을 읽지 못하면 ERROR: tracks 줄과 종료코드 1', () => inTempDir((root) => {
+test('실행: 진행 파일 하나를 읽지 못해도 다른 트랙을 보이고, 그 트랙은 못 읽음 · ERROR 줄 · 종료코드 1', () => inTempDir((root) => {
   const env = makeWorkspace(root, { web: 'shop-web' });
   mkdirSync(path.join(root, 'shop', 'tracks', 'price.progress.md'), { recursive: true }); // 파일이 아니라 폴더다
+  writeTrack(path.join(root, 'shop', 'tracks'), 'memo.progress.md', { 종류: '단발' });
+  for (const name of ['cart', 'tax']) gitIn(path.join(root, 'shop-web'), 'worktree', 'add', '-q', '-b', `feat/${name}`, path.join(root, `shop-web-${name}`));
+  mkdirSync(path.join(root, 'shop-web-cart', 'docs', 'plans', 'cart.progress.md'), { recursive: true });
   const r = runCli(env, root);
   const lines = body(r.stdout);
   assert.equal(lines[2], '(root) same=- UNPUSHED');
-  assert.match(lines.at(-1), /^ERROR: tracks: /);
+  for (const line of ['tax same=- UNPUSHED', '    progress: cart.progress.md unparsed', 'memo (워크트리 없음)', 'price (워크트리 없음)']) assert.ok(lines.includes(line), line);
+  assert.match(lines.at(-2), /^ERROR: 진행 파일 .*shop-web-cart.docs.plans.cart\.progress\.md: EISDIR/);
+  assert.match(lines.at(-1), /^ERROR: 진행 파일 .*tracks.price\.progress\.md: EISDIR/);
+  assert.deepEqual(split(r.stdout).top, ['내 차례 없음 (못 읽은 것 있음)', '못 읽음: cart (진행 파일 cart.progress.md), price (진행 파일 price.progress.md)']);
+  assert.equal(r.status, 1);
+}));
+
+test('실행: 구분 줄만 있는 표는 그 파일만 못 읽은 것이다', () => inTempDir((root) => {
+  const env = makeWorkspace(root, { web: 'shop-web' });
+  const meta = '## 메타\n\n| 브랜치 | feat/cart |\n| - | - |\n\n';
+  const both = '## 태스크\n\n| - | - |\n\n## 완료 기준\n\n| - | - |\n';
+  for (const name of ['cart', 'tax']) gitIn(path.join(root, 'shop-web'), 'worktree', 'add', '-q', '-b', `feat/${name}`, path.join(root, `shop-web-${name}`));
+  mkdirSync(path.join(root, 'shop-web-cart', 'docs', 'plans'), { recursive: true });
+  writeFileSync(path.join(root, 'shop-web-cart', 'docs', 'plans', 'cart.progress.md'), meta + both);
+  const r = runCli(env, root);
+  assert.ok(body(r.stdout).includes('    progress: cart.progress.md unparsed'));
+  assert.ok(body(r.stdout).includes('tax same=- UNPUSHED'));
+  assert.deepEqual(split(r.stdout).top, ['내 차례 없음 (못 읽은 것 있음)', '못 읽음: cart (진행 파일 cart.progress.md 의 태스크 표), cart (진행 파일 cart.progress.md 의 요구 표)']);
+  assert.equal(r.status, 0);
+}));
+
+test('실행: 끝난 트랙의 워크트리가 detached 이거나 폴더가 없으면 그렇게 적는다', () => inTempDir((root) => {
+  const env = makeWorkspace(root, { web: 'shop-web' });
+  const web = path.join(root, 'shop-web');
+  for (const name of ['cart', 'tax']) {
+    const dir = path.join(root, `shop-web-${name}`);
+    gitIn(web, 'worktree', 'add', '-q', '-b', `feat/${name}`, dir);
+    writeTrack(path.join(dir, 'docs', 'plans'), `${name}.progress.md`, { 브랜치: `feat/${name}` }, ['완료']);
+    gitIn(dir, 'add', '-A');
+    gitIn(dir, 'commit', '-q', '--no-verify', '-m', 'a');
+  }
+  gitIn(path.join(root, 'shop-web-cart'), 'checkout', '-q', '--detach');
+  rmSync(path.join(root, 'shop-web-tax'), { recursive: true, force: true });
+  assert.deepEqual(split(runCli(env, root).stdout).top, ['내 차례 없음 (못 읽은 것 있음)', '못 읽음: cart (web 의 브랜치 없음), tax (web 의 폴더 없음)']);
+}));
+
+test('실행: 오늘은 이 PC 의 현지 날짜다', () => inTempDir((root) => {
+  const env = makeWorkspace(root, {});
+  writeDecisions(root, 'gone', ['- Q1 · 2026-01-02 09:00 — 남은 질문인가?']);
+  // 어느 시각에 돌려도 둘 가운데 하나는 UTC 와 날짜가 다르다
+  for (const [TZ, hours] of [['Etc/GMT-14', 14], ['Etc/GMT+12', -12]]) {
+    const days = () => Math.floor((Date.now() + hours * 3600000) / 86400000) - Date.parse('2026-01-02') / 86400000;
+    const from = days();
+    const shown = Number(/질문 Q1 · (\d+)일 전/.exec(runCli({ ...env, TZ }, root).stdout)[1]);
+    assert.ok([from, days()].includes(shown), `${TZ}: ${shown}, ${from}`);
+  }
+}));
+
+test('실행: 읽지 못한 레포가 있으면, 결정 기록만 남은 이름에 (트랙 없음) 을 붙이지 않는다', () => inTempDir((root) => {
+  const env = makeWorkspace(root, { web: 'shop-web' });
+  const tracks = path.join(root, 'shop', 'tracks');
+  writeDecisions(root, 'gone', QUESTION_LINES.slice(0, 1));
+  const asked = () => split(runCli(env, root).stdout).top[1];
+  assert.match(asked(), /^ {2}gone \(트랙 없음\) · 질문 Q1 · /);
+  mkdirSync(path.join(tracks, 'price.progress.md')); // 읽지 못하는 진행 파일. 이름은 알므로 gone 이 없는 것은 확실하다
+  assert.match(asked(), /^ {2}gone \(트랙 없음\) · 질문 Q1 · /);
+  rmSync(path.join(root, 'shop-web'), { recursive: true, force: true });
+  assert.match(asked(), /^ {2}gone · 질문 Q1 · /);
+}));
+
+test('실행: 기록 폴더를 읽지 못하면 ERROR: tracks 를 한 줄만 적는다', () => inTempDir((root) => {
+  const env = makeWorkspace(root, { web: 'shop-web' });
+  mkdirSync(path.join(root, 'shop'));
+  writeFileSync(path.join(root, 'shop', 'tracks'), ''); // 폴더가 아니라 파일이다
+  const r = runCli(env, root);
+  assert.equal(r.stdout.split('\n').filter((l) => l.startsWith('ERROR: ')).length, 1);
+  assert.match(body(r.stdout).at(-1), /^ERROR: tracks: /);
+  assert.deepEqual(split(r.stdout).top, ['내 차례 없음 (못 읽은 것 있음)']);
   assert.equal(r.status, 1);
 }));
 
@@ -645,7 +810,7 @@ test('실행: 작업공간 밖이면 이름 목록과 종료코드 1, --workspac
   assert.match(outside.stdout, /^ERROR: no workspace root holds .*Workspaces: shop\n$/);
   assert.equal(outside.status, 1);
   const named = runCli(env, root, ['--workspace', 'shop']);
-  assert.equal(named.stdout, '레포 없음 (작업공간 shop)\n');
+  assert.equal(named.stdout, '내 차례 없음\n레포 없음 (작업공간 shop)\n');
   assert.equal(named.status, 0);
 }));
 
@@ -665,7 +830,7 @@ test('실행: 정션 경로로 불러도 돈다', (t) => inTempDir((root) => {
   }
   try {
     const r = runCli(makeWorkspace(root, {}), root, [], path.join(link, 'pair-status.mjs'));
-    assert.equal(r.stdout, '레포 없음 (작업공간 shop)\n');
+    assert.equal(r.stdout, '내 차례 없음\n레포 없음 (작업공간 shop)\n');
     assert.equal(r.status, 0);
   } finally {
     unlinkSync(link); // 링크만 지운다. 원본 폴더는 그대로다
@@ -673,7 +838,7 @@ test('실행: 정션 경로로 불러도 돈다', (t) => inTempDir((root) => {
 }));
 
 // readProgress is not exported, so this runs the script itself against a throwaway local repo pair.
-test('report: test session progress file <topic>.test.progress.md is listed as a progress line', () => {
+test('report: test session progress file <topic>.test.progress.md is listed as a progress line', async () => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'pair-status-'));
   try {
     const env = makeWorkspace(root, { web: 'shop-web', api: 'shop-api' });
@@ -698,7 +863,7 @@ test('report: test session progress file <topic>.test.progress.md is listed as a
     assert.equal(lines[at - 4], '  track: 시험');
     assert.equal(lines[at - 3], '  web: -');
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    await rm(root, CLEAN);
   }
 });
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // 트랙 현황판: 워크트리마다 한 줄(레포가 여럿이면 쪽마다 한 줄)에 herdr 탭 이름 · 시작 · 푸시 · MR · 상태를 보인다.
+// 표 앞에 사용자가 할 일(「내 차례」)을 보인다. 그 규칙은 my-turn.mjs 에 있다.
 // Read-only: local git through pair-status (no fetch), `herdr tab list` / `herdr agent list`,
 // and one optional MR source: GitLab GET through `glab api`, or GitHub GET through the built-in fetch.
 // Exception: `--open` creates or focuses a herdr tab and starts the watch in it.
@@ -13,10 +14,11 @@
 import { execFile } from 'node:child_process';
 import { stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { collectRows, errorLines, isMissing, upstreamText } from './pair-status.mjs';
+import { myTurn, turnLines } from './my-turn.mjs';
+import { collectRows, errorLines, turnState, upstreamText } from './pair-status.mjs';
 import { isDirectRun } from './paths.mjs';
 import { baseBranchOf, loadWorkspace, noRepoLine, repoPaths, takeWorkspaceArg } from './settings.mjs';
-import { arrangeTracks, git, judgeState, pad2, soloStateText, STATE, stateText } from './track-state.mjs';
+import { arrangeTracks, git, isMissing, judgeState, localDay, pad2, soloStateText, STATE, stateText } from './track-state.mjs';
 
 const MR_INTERVAL_MS = 60 * 1000;
 // GitHub allows 60 unauthenticated requests per hour per IP. Two repos every 5 minutes use 24 of them.
@@ -26,6 +28,8 @@ const GITHUB_API = 'https://api.github.com';
 const DEFAULT_WATCH_SEC = 15;
 const RUN_TIMEOUT_MS = 20 * 1000;
 const OPEN_WAIT_MS = 15 * 1000;
+
+const TURN_MAX = 7;
 
 const MR_OPEN = 'MR 열림';
 export const HEADER = ['탭 이름', '트랙', '레포', '브랜치', '시작', '커밋/푸시', 'MR', '상태'];
@@ -207,15 +211,39 @@ export function judgeStatus(side, origin, mr) {
   return mr && mr.state === 'opened' && [STATE.pushed, STATE.doing].includes(state) ? MR_OPEN : state;
 }
 
+/** collectRows 의 결과 -> myTurn 의 결과. 병합된 MR 만 상태에 겹친다. MR 이 열려 있어도 보내지 않은 변경이 있으면 진행이다. */
+export function boardTurn(data, { mrs, baseBranch, today }) {
+  const stateOf = (side, repo) => (isMergedMr(pickMr(mrs[repo], side.branch, baseBranch), side) ? STATE.merged : turnState(side));
+  return myTurn(data, { today, stateOf });
+}
+
 // ---- table ----
 
-const WIDE = /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]/;
+const WIDE = /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]|\p{Emoji_Presentation}/u;
 
-/** Terminal columns of a string: East Asian wide characters take 2. */
+/** Terminal columns of a string: East Asian wide characters and emoji take 2. */
 export function displayWidth(s) {
   let w = 0;
   for (const ch of String(s)) w += WIDE.test(ch) ? 2 : 1;
   return w;
+}
+
+/** 터미널 폭에 맞춰 자르고 `…` 을 붙인다. */
+export function clip(line, columns) {
+  if (displayWidth(line) <= columns) return line;
+  let out = '';
+  for (const ch of line) {
+    if (displayWidth(out + ch) >= columns) break;
+    out += ch;
+  }
+  return `${out}…`;
+}
+
+/** 표 앞에 놓을 「내 차례」 줄들. 한 번만 실행할 때는 줄이지도 자르지도 않는다. columns: 터미널 폭, 모르면 undefined. */
+export function boardTurnLines(turn, { failed, watch, columns }) {
+  if (!watch) return turnLines(turn, { failed });
+  const lines = turnLines(turn, { failed, max: TURN_MAX });
+  return columns ? lines.map((line) => clip(line, columns)) : lines;
 }
 
 /**
@@ -443,30 +471,37 @@ async function readStart(side, root) {
   return startCache.get(key);
 }
 
-async function frame(state, now, workspace, settings) {
+async function frame(state, watch, now, workspace, settings) {
   const token = process.env.GITHUB_TOKEN;
   if ((settings.gitlab || settings.github) && now - state.mrAt >= mrIntervalMs(settings, token)) {
     state.mrAt = now;
     state.mrs = await readMrLists(settings, token);
     state.mrFailed = Object.keys(state.mrs).filter((r) => state.mrs[r] === null);
   }
-  const [{ rows, solos, errors }, tabs] = await Promise.all([collectRows(workspace), readTabs()]);
+  const [data, tabs] = await Promise.all([collectRows(workspace), readTabs()]);
+  const { rows, solos, errors } = data;
+  const failed = errors.length > 0;
   const sides = new Map();
   await Promise.all(rows.flatMap((row) => Object.values(row.sides).filter(Boolean).map(async (side) => {
     const root = row.suffix === '';
     const [origin, start] = await Promise.all([root ? readOrigin(side) : side.facts, readStart(side, root)]);
     sides.set(side.path, { origin, start });
   })));
+  const turn = boardTurn(data, { mrs: state.mrs, baseBranch: settings.baseBranch, today: localDay(new Date(now)) });
   const facts = { tabs, mrs: state.mrs, sides, baseBranch: settings.baseBranch, solos, streams: workspace.streams };
   return {
-    body: [renderTable(HEADER, boardLines(rows, facts)), ...errorLines(errors)].join('\n'),
-    failed: errors.length > 0,
+    body: [
+      ...boardTurnLines(turn, { failed, watch, columns: process.stdout.columns }),
+      renderTable(HEADER, boardLines(rows, facts)),
+      ...errorLines(errors),
+    ].join('\n'),
+    failed,
   };
 }
 
-/** 한 화면 -> { text: 머리 줄 + 표, failed }. A failed frame still gets the head line, with the error under it. */
+/** 한 화면 -> { text: 머리 줄 + 「내 차례」 + 표, failed }. A failed frame still gets the head line, with the error under it. */
 async function screen(state, watchSec, now, workspace, settings) {
-  const { body, failed } = await frame(state, now, workspace, settings)
+  const { body, failed } = await frame(state, watchSec !== null, now, workspace, settings)
     .catch((err) => ({ body: `ERROR: ${err.message}`, failed: true }));
   const mrAt = Number.isFinite(state.mrAt) ? new Date(state.mrAt) : null;
   const source = settings.github ? 'github' : settings.gitlab ? 'gitlab' : null;
@@ -538,8 +573,8 @@ async function main() {
   const { open, watchSec } = parseArgs(rest);
   const workspace = loadWorkspace(name);
   if (workspace.repos.length === 0) {
-    const { solos, errors } = await collectRows(workspace);
-    if (solos.length + errors.length === 0) {
+    const { solos, decisions, errors } = await collectRows(workspace);
+    if (solos.length + decisions.length + errors.length === 0) {
       console.log(noRepoLine(workspace));
       return 0;
     }

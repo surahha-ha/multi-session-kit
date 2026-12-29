@@ -1,4 +1,4 @@
-// 설정 읽기와 작업공간 고르기. pair-status.mjs 와 track-board.mjs 가 함께 쓴다.
+// 설정 읽기와 작업공간 고르기. 이 폴더의 명령 스크립트가 함께 쓴다.
 //
 // 자리: ~/.claude/session-kit/config.json. 환경 변수 SESSION_KIT_CONFIG 로 바꾼다(시험용).
 // 스킬 폴더에 두지 않는다. 플러그인을 갱신하면 그 폴더가 바뀌어 설정이 사라진다.
@@ -122,13 +122,19 @@ export function selectWorkspace(workspaces, { name = null, cwd }) {
   return { name: hits[0], ...workspaces[hits[0]] };
 }
 
+/** CLI 인자에서 `<flag> <값>` 을 뗀다 -> { value: 값 | null, rest: 남은 인자 }. */
+export function takeArg(argv, flag, what = 'value') {
+  const at = argv.indexOf(flag);
+  if (at < 0) return { value: null, rest: argv };
+  const value = argv[at + 1];
+  if (!value || value.startsWith('--')) throw new Error(`${flag} needs a ${what}`);
+  return { value, rest: [...argv.slice(0, at), ...argv.slice(at + 2)] };
+}
+
 /** CLI 인자에서 `--workspace <이름>` 을 뗀다 -> { name: 이름 | null, rest: 남은 인자 }. */
 export function takeWorkspaceArg(argv) {
-  const at = argv.indexOf('--workspace');
-  if (at < 0) return { name: null, rest: argv };
-  const name = argv[at + 1];
-  if (!name || name.startsWith('--')) throw new Error('--workspace needs a name');
-  return { name, rest: [...argv.slice(0, at), ...argv.slice(at + 2)] };
+  const { value, rest } = takeArg(argv, '--workspace', 'name');
+  return { name: value, rest };
 }
 
 /** 이 실행의 작업공간. */

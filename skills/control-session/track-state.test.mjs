@@ -5,8 +5,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, wri
 import os from 'node:os';
 import path from 'node:path';
 import {
-  arrangeTracks, branchNames, entryKind, factsOf, fetchedText, groupByStream, hasOwnCommits, isPushed, judgeState, leftoverBranches,
-  ownMetas, parseMeta, parseReflogs, readRefs, readRepoState, rowTrack, soloStateText, soloTrack, stateLine, trackText,
+  hideCode,
+  arrangeTracks, entryKind, factsOf, fetchedText, groupByStream, hasOwnCommits, isPushed, judgeState, leftoverBranches,
+  ownProgress, parseMeta, parseReflogs, readRefs, readRepoState, rowTrack, sectionTable, soloStateText, soloTrack, stateLine, trackText, writtenNames,
 } from './track-state.mjs';
 
 // 기대값은 docs/design-v2.md 「1. 트랙 종류와 끝 조건」 「4. git 에서 읽는 상태」에서 쓴다.
@@ -62,16 +63,24 @@ test('stateLine: 병합됨에 말을 덧붙이고, 배포 브랜치마다 포함
 
 const metaDoc = (rows, eol = '\n') => ['# x', '', '## 메타', '', '| 항목 | 값 |', '| - | - |', ...rows, '', '## 태스크', '', '| 종류 | 시험 |', ''].join(eol);
 
-test('parseMeta: 여섯 행을 읽는다. 다른 행 · 빈 칸 · 다른 절의 표는 읽지 않는다', () => {
+test('parseMeta: 정한 행만 읽는다. 다른 행 · 빈 칸 · 다른 절의 표는 읽지 않는다', () => {
   const rows = ['| 목표 | 가닥 정리 |', '| 종류 | 협의 |', '| 가닥 | orders |', '| `상대` | 결제팀 \\| 운영팀 |', '| 기한 | 2026-01-05 |', '| 산출물 | - |', '| 브랜치 | |'];
   const want = { kind: '협의', stream: 'orders', party: '결제팀 | 운영팀', due: '2026-01-05' };
   assert.deepEqual(parseMeta(metaDoc(rows)), want);
   assert.deepEqual(parseMeta(metaDoc(rows, '\r\n')), want);
   assert.deepEqual(parseMeta(metaDoc(['| 산출물 | docs/a.html |', '| 브랜치 | `feat/x` |'])), { output: 'docs/a.html', branch: '`feat/x`' });
+  assert.deepEqual(parseMeta(metaDoc(['| 기획 문서 | `docs/plans/cart.md` |'])), { plan: '`docs/plans/cart.md`' });
   assert.deepEqual(parseMeta('# x\n\n| 종류 | 코드 |\n'), {});
 });
 
-test('branchNames: 백틱이나 설명이 붙은 값에서 이름만 뗀다', () => {
+test('sectionTable: 절의 첫 표만 읽는다. 작은 제목(`###`)은 절 안이고, 다음 큰 제목에서 끝난다', () => {
+  const text = ['## 태스크', '', '### 1차', '', '| T | 상태 |', '| - | :-: |', '| 1 | 완료 |', '', '| T | 상태 |', '| 2 | 진행 |', '', '## 막힘', ''].join('\r\n');
+  assert.deepEqual(sectionTable(text, '## 태스크'), [['T', '상태'], ['1', '완료']]);
+  assert.equal(sectionTable(`## 막힘\n\n${text}`, '## 막힘'), null); // 뒤 절의 표를 읽지 않는다
+  assert.equal(sectionTable(text, '## 메타'), null);
+});
+
+test('writtenNames: 백틱이나 설명이 붙은 값에서 이름만 뗀다', () => {
   const cases = [
     ['feat/x', ['feat/x']],
     ['feat/x (web · api)', ['feat/x']],
@@ -80,14 +89,15 @@ test('branchNames: 백틱이나 설명이 붙은 값에서 이름만 뗀다', ()
     ['`feat/x`(web · api). develop 에서 갈라졌다(web `1234567`).', ['feat/x']],
     ['없음(detached @1234567)', ['없음']],
     ['`없음(detached @1234567)`', ['없음']],
+    ['docs/plans/cart.md (정본은 `docs/prd.md`)', ['docs/plans/cart.md']],
   ];
-  for (const [value, want] of cases) assert.deepEqual(branchNames(value), want, value);
+  for (const [value, want] of cases) assert.deepEqual(writtenNames(value), want, value);
 });
 
 const withMeta = (branch, ...metas) => side({ branch, progress: metas.map((meta) => ({ file: 'x.progress.md', counts: null, meta })) });
 
-test('ownMetas: 브랜치가 똑같은 진행 파일만 그 워크트리의 것이다', () => {
-  const owns = (value, branch) => ownMetas(withMeta(branch, { branch: value })).length === 1;
+test('ownProgress: 브랜치가 똑같은 진행 파일만 그 워크트리의 것이다', () => {
+  const owns = (value, branch) => ownProgress(withMeta(branch, { branch: value })).length === 1;
   assert.equal(owns('`feat/x` (web · api)', 'feat/x'), true);
   assert.equal(owns('`feat/old`', 'feat/x'), false);
   assert.equal(owns('`feat/x-2`', 'feat/x'), false); // 앞부분만 같다
@@ -97,9 +107,9 @@ test('ownMetas: 브랜치가 똑같은 진행 파일만 그 워크트리의 것�
   assert.equal(owns(undefined, null), false);
 });
 
-test('ownMetas: detached 는 적은 sha 가 HEAD 의 앞자리인 파일, sha 가 없는 파일은 하나뿐일 때만', () => {
+test('ownProgress: detached 는 적은 sha 가 HEAD 의 앞자리인 파일, sha 가 없는 파일은 하나뿐일 때만', () => {
   const [mine, old, bare] = ['없음(detached @aaaaaaa)', '`없음(detached @1234567)`', '없음'].map((branch) => ({ branch }));
-  const picked = (...metas) => ownMetas(withMeta(null, ...metas)); // HEAD 는 aaaa… 다
+  const picked = (...metas) => ownProgress(withMeta(null, ...metas)).map((p) => p.meta); // HEAD 는 aaaa… 다
   assert.deepEqual(picked(old, mine), [mine]);
   assert.deepEqual(picked(old), []);
   assert.deepEqual(picked(old, bare), [bare]);
@@ -238,6 +248,21 @@ test('hasOwnCommits: 만든 커밋이 남아 있으면 true, 없다고 확인되
 // ---- 진짜 git: 임시 폴더에 원격(bare)과 복제본을 만든다. 네트워크는 쓰지 않는다 ----
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'track-state-'));
+test('hideCode: 코드 블록의 줄만 같은 길이의 빈칸이 된다', () => {
+  const hidden = (...lines) => {
+    const text = lines.join('\r\n');
+    const out = hideCode(text);
+    assert.equal(out.length, text.length);
+    assert.equal(out.split('\r\n').length, lines.length);
+    return out.split('\r\n').map((l) => l.trim());
+  };
+  assert.deepEqual(hidden('a', '```js', '## b', '```', 'c'), ['a', '', '', '', 'c']);
+  assert.deepEqual(hidden('  ~~~', 'b', '```', '~~~ x', '  ~~~~', 'c'), ['', '', '', '', '', 'c']); // 같은 기호가 같거나 더 길고 뒤에 글이 없어야 닫는다
+  assert.deepEqual(hidden('````', '```', 'b', '````', 'c'), ['', '', '', '', 'c']);
+  assert.deepEqual(hidden('```한 줄```', 'c'), ['```한 줄```', 'c']);
+  assert.deepEqual(hidden('```', 'b'), ['', '']); // 닫지 않으면 끝까지다
+});
+
 test.after(() => rmSync(tmp, { recursive: true, force: true }));
 
 const gitIn = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'core.hooksPath=', ...args],

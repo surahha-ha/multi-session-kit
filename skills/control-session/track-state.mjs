@@ -1,4 +1,4 @@
-// 트랙의 종류 · 가닥 · 상태를 정한다. pair-status.mjs 와 track-board.mjs 가 함께 쓴다. 규칙은 여기 한 곳에만 둔다.
+// 트랙의 종류 · 가닥 · 상태를 정한다. 현황 · 현황 칸 · 결정 기록 스크립트가 함께 쓴다. 규칙은 여기 한 곳에만 둔다.
 // 판정은 순수 함수이고, git 은 맨 아래 층에서 읽기만 한다. fetch 하지 않으므로 원격 정보는 마지막 fetch 기준이다.
 // 판정하지 못하면 `?` 를 쓴다. 추정한 값을 쓰지 않는다.
 import { execFile } from 'node:child_process';
@@ -13,7 +13,7 @@ const NO_STREAM = '가닥 없음';
 /** 레포 하나에만 워크트리를 두는 트랙의 폴더 접미사 머리말 -> 종류. */
 export const KIND_BY_PREFIX = { 'plan-': '기획', 'test-': '시험' };
 
-// ---- 진행 파일 「메타」 표 ----
+// ---- 진행 파일의 표 ----
 
 /** Markdown table row -> trimmed cells. `\|` inside a cell is text, not a column break. */
 export function tableCells(line) {
@@ -21,7 +21,43 @@ export function tableCells(line) {
     .split('|').map((c) => c.replace(/\u0000/g, '|').trim());
 }
 
-const META_ROWS = { 종류: 'kind', 가닥: 'stream', 상대: 'party', 기한: 'due', 산출물: 'output', 브랜치: 'branch' };
+/** 코드 블록(``` · ~~~)의 줄을 같은 길이의 빈칸으로 바꾼 글. 글자의 자리는 그대로다. 예시로 적은 제목과 표를 진짜로 읽지 않게 한다. */
+export function hideCode(text) {
+  let fence = null;
+  return text.split('\n').map((line) => {
+    const [, mark, rest] = /^\s*(`{3,}|~{3,})(.*)/.exec(line) ?? [];
+    const blank = line.replace(/[^\r]/g, ' ');
+    if (fence) {
+      if (mark && mark.startsWith(fence) && rest.trim() === '') fence = null;
+      return blank;
+    }
+    if (!mark || (mark[0] === '`' && rest.includes('`'))) return line; // 한 줄 안에서 닫은 백틱은 코드 블록이 아니다
+    fence = mark;
+    return blank;
+  }).join('\n');
+}
+
+/** `heading` 줄 아래, 다음 큰 제목 앞까지의 줄(앞뒤 공백을 뗀다). 그 제목이 없으면 []. */
+export function sectionLines(text, heading) {
+  const lines = text.split(/\r?\n/).map((l) => l.trim());
+  const start = lines.indexOf(heading);
+  if (start < 0) return [];
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((l) => /^#{1,2}\s/.test(l));
+  return end < 0 ? rest : rest.slice(0, end);
+}
+
+/** 절의 첫 표 -> 줄마다의 칸들. 첫 줄이 머리글이고 구분 줄은 뺀다. 절이나 표가 없으면 null, 구분 줄뿐이면 [] 다. */
+export function sectionTable(text, heading) {
+  const lines = sectionLines(text, heading);
+  const start = lines.findIndex((l) => l.startsWith('|'));
+  if (start < 0) return null;
+  const rest = lines.slice(start);
+  const end = rest.findIndex((l) => !l.startsWith('|'));
+  return (end < 0 ? rest : rest.slice(0, end)).map(tableCells).filter((cells) => !cells.every((c) => /^:?-+:?$/.test(c)));
+}
+
+const META_ROWS = { 종류: 'kind', 가닥: 'stream', 상대: 'party', 기한: 'due', 산출물: 'output', 브랜치: 'branch', '기획 문서': 'plan' };
 
 /** 괄호로 붙인 설명을 뗀다. 안쪽 괄호부터 뗀다. */
 function withoutNotes(text) {
@@ -31,29 +67,18 @@ function withoutNotes(text) {
 
 const plain = (text) => withoutNotes(text).replace(/`/g, '').trim();
 
-/** `## 메타` 아래 첫 표 -> { kind, stream, party, due, output, branch }. 없는 행과 빈 칸(`-`)은 키가 없다. */
+/** `## 메타` 아래 첫 표 -> { kind, stream, party, due, output, branch, plan }. 없는 행과 빈 칸(`-`)은 키가 없다. */
 export function parseMeta(text) {
   const meta = {};
-  const lines = text.split(/\r?\n/).map((l) => l.trim());
-  const start = lines.indexOf('## 메타');
-  if (start < 0) return meta;
-  let inTable = false;
-  for (const line of lines.slice(start + 1)) {
-    if (/^#{1,2}\s/.test(line)) break;
-    if (!line.startsWith('|')) {
-      if (inTable) break;
-      continue;
-    }
-    inTable = true;
-    const [name, value = ''] = tableCells(line);
+  for (const [name, value = ''] of sectionTable(text, '## 메타') ?? []) {
     const key = META_ROWS[plain(name)];
     if (key && !(key in meta) && value !== '' && value !== '-') meta[key] = value;
   }
   return meta;
 }
 
-/** 「메타」 `브랜치` 값 -> 브랜치 이름들. 괄호 안 설명은 버린다. 백틱이 있으면 백틱 안만 이름이다. */
-export function branchNames(value) {
+/** 「메타」 `브랜치` · `기획 문서` 값 -> 적은 이름들. 괄호 안 설명은 버린다. 백틱이 있으면 백틱 안만 이름이다. */
+export function writtenNames(value) {
   const bare = withoutNotes(value);
   const quoted = [...bare.matchAll(/`([^`]+)`/g)].map((m) => m[1].trim());
   return quoted.length > 0 ? quoted : bare.split(/[\s,·]+/).filter(Boolean);
@@ -63,16 +88,19 @@ export function branchNames(value) {
 const writtenShas = (value) => [...value.matchAll(/@\s*([0-9a-f]{4,40})\b/gi)].map((m) => m[1].toLowerCase());
 
 /**
- * 그 워크트리의 트랙이 쓰는 「메타」들. 워크트리에는 이미 병합한 다른 트랙의 진행 파일도 있다.
+ * 그 워크트리의 트랙이 쓰는 진행 파일 항목({ file, meta, ... })들. 워크트리에는 이미 병합한 다른 트랙의 진행 파일도 있다.
  * detached 워크트리(branch 가 null)는 적힌 sha 가 HEAD 와 맞는 파일을 쓴다. sha 를 적지 않은 파일은 하나뿐일 때만 쓴다.
  */
-export function ownMetas({ branch, head, progress }) {
-  const metas = progress.map((p) => p.meta).filter((m) => m.branch !== undefined && branchNames(m.branch).includes(branch ?? '없음'));
-  if (branch) return metas;
-  const same = metas.filter((m) => writtenShas(m.branch).some((sha) => head.startsWith(sha)));
-  const bare = metas.filter((m) => writtenShas(m.branch).length === 0);
+export function ownProgress({ branch, head, progress }) {
+  const named = progress.filter(({ meta }) => meta.branch !== undefined && writtenNames(meta.branch).includes(branch ?? '없음'));
+  if (branch) return named;
+  const same = named.filter(({ meta }) => writtenShas(meta.branch).some((sha) => head.startsWith(sha)));
+  const bare = named.filter(({ meta }) => writtenShas(meta.branch).length === 0);
   return same.length === 0 && bare.length === 1 ? bare : same;
 }
+
+/** pair-status 행의 트랙이 쓰는 진행 파일 항목들. 모든 쪽을 합친다. */
+export const rowProgress = (row) => Object.values(row.sides).filter(Boolean).flatMap(ownProgress);
 
 /** `기한` 값 -> 'YYYY-MM-DD'. 날짜가 아니면 '?'. */
 function dueDate(value) {
@@ -99,7 +127,7 @@ function trackFrom(metas, defaultKind) {
 
 /** pair-status 행의 트랙. `종류` 가 없으면 폴더 접미사로 정한다. */
 export function rowTrack(row) {
-  const metas = Object.values(row.sides).filter(Boolean).flatMap(ownMetas);
+  const metas = rowProgress(row).map((p) => p.meta);
   const prefix = Object.keys(KIND_BY_PREFIX).find((p) => row.suffix.startsWith(p));
   return trackFrom(metas, KIND_BY_PREFIX[prefix] ?? '코드');
 }
@@ -134,15 +162,23 @@ export function trackText(track, streams) {
   return [track.kind + title, ...extras.filter(([, v]) => v !== null).map(([name, v]) => `${name} ${v}`)].join(' | ');
 }
 
+/** 태스크가 하나 이상이고 모두 완료면 true. counts 는 태스크 표의 건수이고, 읽지 못했으면 null 이다. */
+export const isAllDone = (counts) => Boolean(counts) && counts.total > 0 && counts.done === counts.total;
+
 /** 워크트리가 없는 트랙의 상태. git 이 없어 태스크와 기한으로 정한다. */
 export function soloStateText({ counts, track }) {
-  if (counts && counts.total > 0 && counts.done === counts.total) return '끝';
+  if (isAllDone(counts)) return '끝';
   return track.due ? `기한 ${track.due.replace(/^\d{4}-/, '')}` : STATE.doing;
 }
 
 // ---- 상태 ----
 
+export const isMissing = (side) => side.prunable || side.exists === false;
+
 export const isDirty = (side) => side.modified + side.untracked > 0;
+
+/** 원격에서 지워진 브랜치를 아직 따라가면 true. side 는 `git status` 의 값이다. */
+export const isUpstreamGone = (side) => Boolean(side.upstream) && side.ahead === null;
 
 /** 원격 작업 브랜치(facts.sha)가 로컬 브랜치 끝과 같으면 true. */
 export const isPushed = (facts, head) => Boolean(facts && facts.sha) && facts.sha === head;
@@ -365,10 +401,14 @@ export function leftoverBranches(state, worktrees) {
 
 export const pad2 = (n) => String(n).padStart(2, '0');
 
+/** 현지 날짜 `YYYY-MM-DD`. */
+export const localDay = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+
+/** 현지 시각 `YYYY-MM-DD HH:mm`. */
+export const localMinute = (d) => `${localDay(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+
 /** `fetched:` 줄의 한 레포 값. 원격이 없으면 `-`, 시각을 모르면 `?`. */
 export function fetchedText(state) {
   if (state && !state.hasRemote) return '-';
-  if (!state || !state.fetchedAt) return '?';
-  const d = state.fetchedAt;
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  return state && state.fetchedAt ? localMinute(state.fetchedAt) : '?';
 }

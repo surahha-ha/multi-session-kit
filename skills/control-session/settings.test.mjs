@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { baseBranchOf, readWorkspaces, repoPaths, selectWorkspace, settingsPath, takeWorkspaceArg, tracksDir } from './settings.mjs';
+import { baseBranchOf, readWorkspaces, repoPaths, selectWorkspace, settingsPath, takeArg, takeWorkspaceArg, tracksDir } from './settings.mjs';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'session-kit-settings-'));
 test.after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -178,6 +178,12 @@ test('takeWorkspaceArg: 어느 자리에 있어도 떼고 나머지 순서를 �
   assert.deepEqual(takeWorkspaceArg(['--watch', '30', '--workspace', 'myapp']), { name: 'myapp', rest: ['--watch', '30'] });
   assert.throws(() => takeWorkspaceArg(['--workspace']), /needs a name/);
   assert.throws(() => takeWorkspaceArg(['--workspace', '--watch']), /needs a name/);
+});
+
+test('takeArg: 값이 빈 글이거나 다른 옵션이면 오류', () => {
+  assert.deepEqual(takeArg(['a', '--to', '결제팀', 'b'], '--to'), { value: '결제팀', rest: ['a', 'b'] });
+  assert.deepEqual(takeArg(['a'], '--to'), { value: null, rest: ['a'] });
+  for (const argv of [['--to'], ['--to', ''], ['--to', '--replaces']]) assert.throws(() => takeArg(argv, '--to'), /^Error: --to needs a value$/);
 });
 
 test('repoPaths: root 와 폴더 이름을 이은 경로. 키는 쪽 이름이고 설정 순서다', () => {

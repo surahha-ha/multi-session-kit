@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // 작업공간의 트랙 현황. git 은 읽기만 하고 fetch 하지 않는다. 종류 · 가닥 · 상태의 규칙은 track-state.mjs 에 있다.
+// 맨 위에 사용자가 할 일(「내 차례」)을 보인다. 그 규칙은 my-turn.mjs 에 있다.
 // 레포 하나가 실패해도 나머지를 보인다. 실패한 레포는 끝에 `ERROR:` 줄로 적고 종료코드 1 로 끝난다.
 // Pure functions (parse, pair, flags, format) are exported; git calls and file reads live in the outer layer only.
 //
@@ -7,11 +8,12 @@
 import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { countOpenChecks, myTurn, parseDecisions, parseRequirements, turnLines } from './my-turn.mjs';
 import { isDirectRun } from './paths.mjs';
 import { baseBranchOf, loadWorkspace, noRepoLine, repoPaths, takeWorkspaceArg, tracksDir } from './settings.mjs';
 import {
-  arrangeTracks, factsOf, fetchedText, git, isDirty, KIND_BY_PREFIX, leftoverBranches, parseMeta, readRefs, readRepoState,
-  rowTrack, soloTrack, stateLine, tableCells, trackText,
+  arrangeTracks, factsOf, fetchedText, git, isDirty, isMissing, isUpstreamGone, judgeState, KIND_BY_PREFIX, leftoverBranches, localDay, parseMeta, readRefs,
+  readRepoState, rowTrack, sectionTable, soloTrack, STATE, stateLine, trackText,
 } from './track-state.mjs';
 
 // Fixed flag order in output. Row-level codes first, then side-level codes.
@@ -36,34 +38,19 @@ export const PROGRESS_STATUS = { '완료': 'done', '진행': 'doing', '막힘': 
 /**
  * First table under `## 태스크` -> { done, doing, blocked, waiting, decide, total }.
  * `decide` counts rows where isPendingDecision(`태스크` cell, status) holds; 0 when the `태스크` column is absent.
- * Returns null (unparsed) when the section, the table, or its `상태` column is absent,
+ * Returns null (unparsed) when the section, the table, its header, or its `상태` column is absent,
  * when a row has a different cell count, or when a status is not a known word.
  * A trailing parenthesis on the status is ignored: `막힘(승인 필요)` counts as blocked.
  */
 export function parseProgressTable(text) {
-  const lines = text.split(/\r?\n/);
-  const start = lines.findIndex((l) => l.trim() === '## 태스크');
-  if (start < 0) return null;
+  const table = sectionTable(text, '## 태스크');
+  if (!table?.length) return null;
+  const [header, ...rows] = table;
+  const col = header.indexOf('상태');
+  const taskCol = header.indexOf('태스크');
+  if (col < 0) return null;
   const counts = { done: 0, doing: 0, blocked: 0, waiting: 0, decide: 0, total: 0 };
-  let header = null;
-  let col = -1;
-  let taskCol = -1;
-  for (const raw of lines.slice(start + 1)) {
-    const line = raw.trim();
-    if (/^#{1,2}\s/.test(line)) break;
-    if (!line.startsWith('|')) {
-      if (header) break;
-      continue;
-    }
-    const cells = tableCells(line);
-    if (!header) {
-      header = cells;
-      col = header.indexOf('상태');
-      taskCol = header.indexOf('태스크');
-      if (col < 0) return null;
-      continue;
-    }
-    if (cells.every((c) => /^:?-+:?$/.test(c))) continue;
+  for (const cells of rows) {
     if (cells.length !== header.length) return null;
     const key = PROGRESS_STATUS[cells[col].replace(/\s*\(.*\)$/, '')];
     if (!key) return null;
@@ -71,7 +58,7 @@ export function parseProgressTable(text) {
     counts.total += 1;
     if (taskCol >= 0 && isPendingDecision(cells[taskCol], key)) counts.decide += 1;
   }
-  return header ? counts : null;
+  return counts;
 }
 
 /** One progress entry { file, counts|null } as an ASCII line (non-ASCII file name chars -> '?'). */
@@ -148,7 +135,8 @@ export function parseStatusV2(text) {
   return st;
 }
 
-export const isMissing = (side) => side.prunable || side.exists === false;
+/** 「내 차례」가 보는 한 쪽의 상태. 폴더가 지워진 워크트리는 미커밋 변경을 몰라 `?` 다. */
+export const turnState = (side) => (isMissing(side) ? STATE.unknown : judgeState(side, side.facts));
 
 /**
  * Flags for one side. `side` = worktree entry merged with status fields
@@ -200,7 +188,7 @@ export function rowFlags(row) {
 export function upstreamText(side) {
   if (side.detached) return '-';
   if (side.ahead !== null) return `+${side.ahead}/-${side.behind}`;
-  return side.upstream ? 'gone' : 'no-up';
+  return isUpstreamGone(side) ? 'gone' : 'no-up';
 }
 
 /** One side as `branch m/u ab date`. */
@@ -256,8 +244,11 @@ export function formatReport({ rows, counts, states, leftovers, solos, errors },
 
 // ---- thin git layer ----
 
-/** `<dir>/*.progress.md` from the file system (not git), sorted by name. */
-async function readProgress(dir) {
+export const PROGRESS_END = '.progress.md';
+export const DECISIONS_END = '.decisions.md';
+
+/** `<dir>/*<ending>` 의 이름에서 ending 을 뗀 것. from the file system (not git), sorted by name. 폴더가 없으면 []. */
+export async function namesIn(dir, ending) {
   let names;
   try {
     names = await readdir(dir);
@@ -265,12 +256,36 @@ async function readProgress(dir) {
     if (err.code === 'ENOENT') return [];
     throw err;
   }
-  const files = names.filter((n) => n.endsWith('.progress.md')).sort();
-  return Promise.all(files.map(async (file) => {
-    const text = await readFile(path.join(dir, file), 'utf8');
-    return { file, counts: parseProgressTable(text), meta: parseMeta(text) };
+  return names.filter((n) => n.endsWith(ending)).sort().map((n) => n.slice(0, -ending.length));
+}
+
+/** 폴더의 진행 파일들 -> [{ name, file, path, counts|null, meta, requirements, openChecks }]. 읽지 못한 것은 { name, file, path, counts: null, meta: {}, error } 다. */
+export async function readProgress(dir) {
+  return Promise.all((await namesIn(dir, PROGRESS_END)).map(async (name) => {
+    const file = name + PROGRESS_END;
+    const entry = { name, file, path: path.join(dir, file) };
+    try {
+      const text = await readFile(entry.path, 'utf8');
+      return { ...entry, counts: parseProgressTable(text), meta: parseMeta(text), requirements: parseRequirements(text), openChecks: countOpenChecks(text) };
+    } catch (error) {
+      return { ...entry, counts: null, meta: {}, error };
+    }
   }));
 }
+
+/** 폴더의 결정 기록들 -> [{ name, log }]. 읽지 못한 것은 { name, error } 다. */
+async function readDecisions(dir) {
+  return Promise.all((await namesIn(dir, DECISIONS_END)).map(async (name) => {
+    try {
+      return { name, log: parseDecisions(await readFile(path.join(dir, name + DECISIONS_END), 'utf8')) };
+    } catch (error) {
+      return { name, error };
+    }
+  }));
+}
+
+/** 워크트리의 진행 파일들. */
+export const readPlans = (wtPath) => readProgress(path.join(wtPath, 'docs', 'plans'));
 
 /** heads: 브랜치 끝의 커밋 날짜를 담은 Map. 브랜치마다 git log 를 부르지 않게 한다. */
 async function enrich(wt, heads) {
@@ -281,7 +296,7 @@ async function enrich(wt, heads) {
   const [status, date, progress] = await Promise.all([
     git(wt.path, ['status', '--porcelain=v2', '--branch', '--untracked-files=normal']), // 새 파일을 숨기는 설정이 있어도 센다
     known ?? git(wt.path, ['log', '-1', '--format=%cs']),
-    readProgress(path.join(wt.path, 'docs', 'plans')),
+    readPlans(wt.path),
   ]);
   return { ...side, ...parseStatusV2(status), date: date.trim(), progress };
 }
@@ -303,27 +318,39 @@ async function collectRepo(repo, trunks) {
  * -> {
  *   rows, counts: { <쪽>: 워크트리 수 }   읽지 못한 레포는 뺀다
  *   states: { <쪽>: 레포 상태 | null }, leftovers: { <쪽>: 남은 브랜치 이름 }
- *   solos: [{ name, file, counts, track }]   워크트리가 없는 트랙
+ *   solos: [{ name, file, counts, track, ... }]   워크트리가 없는 트랙. readProgress 의 항목에 track 을 더한 것이다
+ *   decisions: [{ name, log | error }]   결정 기록
+ *   lost: 읽지 못한 레포가 있어, 모르는 트랙이 있을 수 있으면 true
  *   errors: [{ name, message }]
  * }
  */
 export async function collectRows(workspace) {
   const trunks = { base: baseBranchOf(workspace), deploys: workspace.deployBranches ?? [] };
   const errors = [];
-  const [entries, solos] = await Promise.all([
+  const dir = tracksDir(workspace.name);
+  const trackErrors = new Set(); // 진행 파일과 결정 기록은 같은 폴더라 같은 오류가 두 번 난다
+  const lostTracks = (err) => { trackErrors.add(err.message); return null; };
+  const [entries, solos, decisions] = await Promise.all([
     Promise.all(Object.entries(repoPaths(workspace)).map(async ([side, repo]) => (
       [side, await collectRepo(repo, trunks).catch((error) => ({ list: null, state: null, error }))]))),
-    readProgress(tracksDir(workspace.name)).catch((err) => { errors.push({ name: 'tracks', message: err.message }); return []; }),
+    readProgress(dir).catch(lostTracks),
+    readDecisions(dir).catch(lostTracks),
   ]);
   const read = entries.filter(([, r]) => r.list);
   const unread = read.length < entries.length;
   errors.unshift(...entries.filter(([, r]) => r.error).map(([name, r]) => ({ name, message: r.error.message })));
+  errors.push(...[...trackErrors].map((message) => ({ name: 'tracks', message })));
+  const files = [...read.flatMap(([, r]) => r.list.flatMap((side) => side.progress)), ...(solos ?? [])];
+  errors.push(...files.filter((p) => p.error).map((p) => ({ name: `진행 파일 ${p.path}`, message: p.error.message })));
+  errors.push(...(decisions ?? []).filter((d) => d.error).map((d) => ({ name: `결정 기록 ${d.name}`, message: d.error.message })));
   return {
     rows: pairWorktrees(Object.fromEntries(read.map(([side, r]) => [side, r.list]))).map((row) => ({ ...row, unread, track: rowTrack(row) })),
     counts: Object.fromEntries(read.map(([side, r]) => [side, r.list.length])),
     states: Object.fromEntries(entries.map(([side, r]) => [side, r.state])),
     leftovers: Object.fromEntries(entries.map(([side, r]) => [side, r.state ? leftoverBranches(r.state, r.list) : []])),
-    solos: solos.map(({ file, counts, meta }) => ({ name: file.replace(/\.progress\.md$/, ''), file, counts, track: soloTrack(meta) })),
+    solos: (solos ?? []).map((entry) => ({ ...entry, track: soloTrack(entry.meta) })),
+    decisions: decisions ?? [],
+    lost: unread,
     errors,
   };
 }
@@ -333,8 +360,10 @@ async function main() {
   if (rest.length > 0) throw new Error(`usage: pair-status.mjs [--workspace <name>] (got: ${rest.join(' ')})`);
   const workspace = loadWorkspace(name);
   const data = await collectRows(workspace);
-  console.log(formatReport(data, workspace));
-  return data.errors.length > 0 ? 1 : 0;
+  const failed = data.errors.length > 0;
+  const turn = myTurn(data, { today: localDay(new Date()), stateOf: turnState });
+  console.log([...turnLines(turn, { failed }), formatReport(data, workspace)].join('\n'));
+  return failed ? 1 : 0;
 }
 
 if (isDirectRun(import.meta.url)) {
