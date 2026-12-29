@@ -23,7 +23,7 @@ FE 레포와 BE 레포를 함께 고치는 서비스였습니다. 처음에는 F
 | 사용자 | - | 트랙 개설 · 결정 · 병합을 결재한다. 작업 창과 직접 대화한다 | - |
 | 관제 창(통합 세션) | FE 원본 폴더. 필요할 때 열고 언제든 닫는다 | 현황 보기 · 트랙 열기와 정리 · 여러 트랙 판단 | 코드 본문 읽기 · 코드 고치기 · 작업 창에 지시 중계 |
 | 작업 세션(N개) | 트랙의 워크트리 짝 | 트랙 하나의 코드 고치기 · 진행 파일 쓰기 · 작업 브랜치 커밋과 푸시 | 다른 트랙 열기와 정리 · 다른 창의 메모리 줄 고치기 |
-| 기획 세션 | `plan-` 워크트리 | 요구사항(R)과 결정(D)을 기획 문서에 쓰기 | 코드 고치기 |
+| 기획 세션 | `plan-` 워크트리 | 요구사항(R)을 기획 문서에 쓰기 · 질문(Q)과 결정(D)을 결정 기록에 적기 | 코드 고치기 |
 | 시험 세션 | `test-` 워크트리(detached) | 브라우저 · 공유 환경 시험 하나를 돌리고 결과 쓰기 | 코드 고치기 · 커밋 |
 
 관제 창은 관제탑과 비슷합니다. 비행기(작업 세션)를 직접 몰지 않고, 어느 활주로가 비었는지 보고 이착륙을 허가합니다.
@@ -68,11 +68,11 @@ FE 레포와 BE 레포를 함께 고치는 서비스였습니다. 처음에는 F
 ```
 
 1. 사용자가 FE 원본 폴더에서 관제 창을 열고 「세션 현황」이라고 말합니다.
-2. 관제 창이 현황판 스크립트를 한 번 돌리고, 손볼 행만 표로 보여 줍니다.
+2. 관제 창이 현황판 스크립트를 한 번 돌립니다. 「내 차례」를 먼저 알리고, 손볼 행만 표로 보여 줍니다.
 3. 커밋이 남는 일이 들어오면, 관제 창이 종류와 가닥을 붙여 트랙을 제안합니다. 사용자는 예 · 아니오만 답합니다.
 4. 트랙을 열면 관제 창이 작업 창을 띄우고 첫 지시 하나만 보냅니다. 그 뒤에는 사용자가 작업 창과 직접 대화합니다.
    - 협의 · 단발 트랙은 묻지 않습니다. 진행 파일만 만들고 한 줄로 알린 뒤, 지금 창에서 이어 갑니다.
-5. 작업 세션은 워크트리 짝에서 일하고, 진행 파일에 상태와 결정을 바로 적습니다.
+5. 작업 세션은 워크트리 짝에서 일합니다. 상태는 진행 파일에, 질문과 결정은 결정 기록에 바로 적습니다.
 6. 요구사항이 덜 정해졌으면 기획 트랙을 먼저 엽니다. 결정이 다 나면 코드 트랙을 엽니다.
 7. 브라우저나 공유 환경 시험은 시험 세션에서 돌립니다. 커밋할 일이 없어서 브랜치 없이 엽니다.
 8. 트랙이 끝나면 관제 창이 요구마다 확인 결과를 대조하고 트랙을 정리합니다.
@@ -86,6 +86,8 @@ FE 레포와 BE 레포를 함께 고치는 서비스였습니다. 처음에는 F
 | `/pair-status` 커맨드 | 그 창의 대화 | 어느 창에서나 짝 상태와 손볼 행을 볼 때 |
 | `/track-board` 커맨드 (현황 칸) | herdr 칸 하나 | 트랙 표를 띄워 두고 주기마다 다시 볼 때 |
 
+두 도구 모두 맨 앞에 「내 차례」를 보여 줍니다. 사용자가 할 일을 모든 트랙에서 모은 줄입니다.
+
 현황 칸은 행마다 탭 이름 · 트랙 · 브랜치 · 시작 시각 · 푸시 상태 · MR · 상태를 보여 줍니다. 상태는 `시작 전` · `진행` · `푸시됨` · `MR 열림` · `병합됨` 처럼 짧은 낱말입니다. 세션의 자기 보고가 아니라 git 과 GitLab 또는 GitHub 에서 읽은 값입니다. 둘 다 설정하지 않으면 MR 칸은 `?` 로 남고, 나머지는 그대로 보입니다.
 
 ## 현황판은 무엇을 보여 주나요?
@@ -95,26 +97,32 @@ FE 레포와 BE 레포를 함께 고치는 서비스였습니다. 처음에는 F
 아래는 실제 출력 함수에 가짜 상태를 넣어 찍은 예입니다.
 
 ```
+내 차례 3건
+  cart · 질문 Q1 · 3일 전: 쿠폰 칸을 어디에 두나?
+  refund · 병합 승인 · 1일 전
+  plan-search · 커밋 · 푸시: api
+상대 답 대기 1건
+  order-fields · Q1 → 디자인 팀 · 5일 전: 주문 표에 칸을 몇 개 두나?
 pair status | ahead/behind = vs LOCAL upstream ref (no fetch) | side = branch mod/untracked +ahead/-behind last-commit
-rows 4: ok 0, flagged 4 | worktrees web 3, api 4
+rows 5: ok 1, flagged 4 | worktrees web 4, api 5
 fetched: web 2026-11-30 10:00, api 2026-11-30 10:00
 (root) same=Y DIRTY:web
   web: develop 0/1 +0/-0 2026-11-30
   api: develop 0/0 +0/-0 2026-11-30
 == 주문
-cart same=N MISMATCH,UNPUSHED
+cart same=N MISMATCH,UNPUSHED,BLOCKED:web
   track: 코드 · 주문
   web: feat/cart 0/0 +2/-0 2026-11-30
     state: 진행 | stage 미포함
-    progress: cart.progress.md done 1/3, doing 1, blocked 0, waiting 1, decide 0
+    progress: cart.progress.md done 1/3, doing 0, blocked 1, waiting 1, decide 0
   api: feat/cart-api 0/0 no-up 2026-11-30
     state: 시작 전
-plan-search same=- DIRTY:api,UNPUSHED:api,BLOCKED:api,DECIDE:api
+plan-search same=- DIRTY:api,UNPUSHED:api
   track: 기획 · 주문
   web: -
   api: docs/plan-search 0/2 no-up 2026-11-30
     state: 진행 | stage 미포함
-    progress: search.progress.md done 1/2, doing 0, blocked 1, waiting 0, decide 1
+    progress: search.progress.md done 2/2, doing 0, blocked 0, waiting 0, decide 0
 order-fields (워크트리 없음)
   track: 협의 · 주문 | 상대 디자인 팀 | 기한 2026-12-05
     progress: order-fields.progress.md done 1/2, doing 1, blocked 0, waiting 0, decide 0
@@ -126,14 +134,31 @@ login same=Y DIRTY:web,UNPUSHED:web
     progress: login.progress.md done 2/4, doing 1, blocked 0, waiting 1, decide 0
   api: feat/login 0/0 +0/-0 2026-11-30
     state: 병합됨 · 정리 필요 | stage 포함
+refund same=Y OK
+  track: 코드 · 가닥 없음
+  web: feat/refund 0/0 +0/-0 2026-11-30
+    state: 푸시됨 | stage 미포함
+    progress: refund.progress.md done 2/2, doing 0, blocked 0, waiting 0, decide 0
+  api: feat/refund 0/0 +0/-0 2026-11-30
+    state: 푸시됨 | stage 미포함
 남은 브랜치 web: feat/coupon
 ```
 
+맨 위의 「내 차례」는 사용자가 할 일을 모든 트랙에서 모은 것입니다. 답할 질문 · 눈으로 확인할 요구 · 결과가 빈 요구가 나옵니다. 커밋하고 푸시할 변경 · 승인할 병합 · 기한이 지난 협의도 나옵니다. 「상대 답 대기」는 다른 사람이나 팀의 답을 기다리는 질문입니다. 읽지 못한 것이 있으면 「못 읽음」 줄에 따로 적습니다.
+
 `==` 줄은 가닥입니다. `state:` 줄은 git 에서 읽은 상태입니다. `login` 의 api 쪽은 병합이 끝나서 「정리 필요」가 붙었습니다. `order-fields` 는 워크트리가 없는 협의 트랙입니다.
 
-`cart` 줄은 짝의 브랜치 이름이 달라서 `MISMATCH` 가 붙었습니다. `plan-search` 줄은 사용자 답을 기다리는 결정이 있어서 `DECIDE` 가 붙었고, 통합 세션은 이 트랙을 맨 먼저 보고합니다.
+`cart` 줄은 짝의 브랜치 이름이 달라서 `MISMATCH` 가 붙었습니다. `refund` 줄은 플래그가 없습니다. 그래도 일을 모두 마치고 푸시했기 때문에 「내 차례」에 병합 승인으로 나왔습니다. `plan-search` 는 일을 모두 마쳤지만 api 쪽에 보내지 않은 변경이 있어서 커밋 · 푸시로 나왔습니다.
 
-플래그의 전체 뜻은 [control-session 스킬](skills/control-session/SKILL.md) 「플래그 코드」 표에 있습니다. 상태의 뜻은 그 문서의 「상태 줄」 표에 있습니다.
+플래그의 전체 뜻은 [control-session 스킬](skills/control-session/SKILL.md) 「플래그 코드」 표에 있습니다. 상태의 뜻은 그 문서의 「상태 줄」 표에 있습니다. 「내 차례」에 나오는 조건은 [TRACK_BOARD.md](skills/control-session/TRACK_BOARD.md) 「내 차례」 절에 있습니다.
+
+## 질문과 결정은 어디에 남나요?
+
+트랙마다 결정 기록 파일이 하나 있습니다. 세션은 `decide.mjs` 로 질문(Q)과 결정(D)을 한 줄씩 덧붙입니다. 번호는 스크립트가 매깁니다.
+
+이 파일은 git 밖에 있습니다. 그래서 작업 창이 적은 질문을 관제 창이 바로 보고, 관제 창이 적은 결정을 작업 창이 바로 봅니다. 병합하기 전에 `decide.mjs export` 가 사본을 진행 파일에 옮깁니다. 결정은 그때 레포에 남습니다.
+
+쓰는 법은 [DECISIONS.md](skills/control-session/DECISIONS.md) 에 있습니다.
 
 ## 바꾸기 전과 후
 
@@ -145,7 +170,8 @@ login same=Y DIRTY:web,UNPUSHED:web
 | 시험 | 메인 창에서 브라우저 시험을 돌린다 | 시험 세션이 detached 워크트리에서 돌린다 |
 | 일의 경계 | 한 폴더에 여러 일이 섞인다 | 코드를 고치는 트랙마다 워크트리 짝 |
 | 진행 상태 | 대화 기록 안에 있다 | 태스크는 진행 파일 표에 있다. 푸시와 병합은 git 에서 읽는다 |
-| 결정 대기 | 대화 속에 묻힌다 | `DECIDE` 플래그로 맨 위에 보인다 |
+| 사용자가 할 일 | 대화 속에 묻힌다 | 현황 맨 위의 「내 차례」에 모인다 |
+| 질문과 결정 | 창마다 따로 적는다 | 트랙마다 결정 기록 하나에 적는다. 모든 창이 바로 본다 |
 | 코드 본문 읽기 | 메인 창이 직접 읽는다 | 통합 세션은 서브에이전트에 맡긴다 |
 
 ## 설치 개요
@@ -166,7 +192,7 @@ login same=Y DIRTY:web,UNPUSHED:web
 | - | - | - |
 | Claude Code | 예 | 모든 세션 |
 | git | 예 | 워크트리 · 현황판 |
-| Node.js | 예 | `pair-status.mjs` · `track-board.mjs` · 유출 검사. 검증은 v24 에서 했다 |
+| Node.js | 예 | `pair-status.mjs` · `track-board.mjs` · `decide.mjs` · 유출 검사. 검증은 v24 에서 했다 |
 | herdr | 아니오 | 작업 세션 창을 자동으로 연다. 현황 칸을 띄운다. 없으면 `cd <워크트리>; claude` 한 줄을 받는다 |
 | glab | 아니오 | 현황 칸의 MR 칸을 GitLab 에서 읽는다. 없으면 MR 칸이 `?` 다. GitHub PR 은 glab 없이 읽는다 |
 | graft | 아니오 | 코드 색인 도구. 쓰면 워크트리마다 stamp 를 복사한다 |
@@ -184,12 +210,17 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 | `skills/control-session/SKILL.md` | 관제 창(통합 세션) 절차 · 닫기 전 기록 · 공유 메모리 쓰기 규칙 |
 | `skills/control-session/TRACK_OPEN.md` | 종류마다 트랙을 여는 절차 |
 | `skills/control-session/TRACK_CLOSE.md` | 종류마다 닫는 조건 · 인수 검증 · 트랙 정리 절차 |
-| `skills/control-session/TRACK_BOARD.md` | 현황 칸을 띄우고 읽는 방법 |
+| `skills/control-session/TRACK_BOARD.md` | 현황 칸을 띄우고 읽는 방법 · 「내 차례」의 조건 · 현황 출력의 세부 |
+| `skills/control-session/DECISIONS.md` | 질문과 결정을 적는 방법 |
 | `skills/control-session/settings.mjs` | 설정 파일을 읽고 검사한다 |
 | `skills/control-session/settings.test.mjs` | 설정 테스트 |
 | `skills/control-session/paths.mjs` | 스크립트들이 함께 쓰는 경로 함수 |
 | `skills/control-session/track-state.mjs` | 트랙의 종류 · 가닥 · 상태를 정한다. 현황판과 현황 칸이 함께 쓴다 |
 | `skills/control-session/track-state.test.mjs` | 종류 · 가닥 · 상태 테스트 |
+| `skills/control-session/my-turn.mjs` | 「내 차례」를 모은다. 결정 기록을 읽는 규칙도 여기에 있다 |
+| `skills/control-session/my-turn.test.mjs` | 「내 차례」 테스트 |
+| `skills/control-session/decide.mjs` | 결정 기록에 질문과 결정을 적고, 사본을 진행 파일에 옮긴다 |
+| `skills/control-session/decide.test.mjs` | 결정 기록 테스트 |
 | `skills/control-session/pair-status.mjs` | 현황판 스크립트 |
 | `skills/control-session/pair-status.test.mjs` | 현황판 테스트 |
 | `skills/control-session/track-board.mjs` | 현황 칸 스크립트 |
@@ -217,8 +248,10 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 
 | 스크립트 | 하는 일 | 함께 고칠 자리 |
 | - | - | - |
-| `pair-status.mjs` | 현황 출력 | `SKILL.md` 「progress 줄」 · 「플래그 코드」, `TRACK_BOARD.md` 「pair-status 출력의 세부」 |
-| `track-state.mjs` | 상태 판정. 현황 칸도 쓴다 | `SKILL.md` 「상태 줄」, `TRACK_BOARD.md` 「상태」, `TRACK_CLOSE.md` 「병합 확인」 |
+| `pair-status.mjs` | 현황 출력 | `SKILL.md` 「출력 읽는 법」 · 「플래그 코드」, `TRACK_BOARD.md` 「pair-status 출력의 세부」, 이 문서 「현황판은 무엇을 보여 주나요?」 |
+| `my-turn.mjs` | 「내 차례」와 결정 기록 읽기. 현황 · 현황 칸 · `decide.mjs` 가 쓴다 | `TRACK_BOARD.md` 「내 차례」, `TRACK_CLOSE.md` 「요구 대조」 |
+| `decide.mjs` | 결정 기록 쓰기와 표시 구역 | `DECISIONS.md`. 표시 구역의 줄을 바꾸면, `PROGRESS_TEMPLATE.md` · `PLAN_TEMPLATE.md` |
+| `track-state.mjs` | 상태 판정. 현황 칸과 `decide.mjs` 도 쓴다 | `SKILL.md` 「상태 줄」, `TRACK_BOARD.md` 「상태」, `TRACK_CLOSE.md` 「병합 확인」 |
 | `track-board.mjs` | 현황 칸 | `TRACK_BOARD.md` |
 | `settings.mjs` | 설정 읽기와 작업공간 고르기 | `INSTALL.md` 「4. 설정 파일을 만든다」. 세션이 읽는 키이면, `SKILL.md` 「세션이 읽는 키」 |
 | `paths.mjs` | 실경로 비교. 정션 경로로 실행해도 돌게 한다 | 없음 |
@@ -250,6 +283,7 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 - 현황 칸 `--open` 은 Windows 에서만 검증했다.
 - 현황 칸 MR 원천은 GitLab 또는 GitHub 다. GitHub 는 공개 레포 인증 없는 읽기만 실제로 돌려 봤다.
 - v2 로 바꾸는 중이다. 설계와 순서는 [docs/design-v2.md](docs/design-v2.md) 에 있다.
-  - 반영했다: 새 설정 꼴 · 레포 수 0개부터 여러 개까지 · 스킬 문서 나눔 · 유출 검사 · 트랙 종류 · 가닥 · git 에서 읽는 상태 · 요구 대조.
-  - 아직 없다: 결정 기록 스크립트 · 「내 차례」 · 알림 훅 · 플러그인.
+  - 반영했다(1~3단계): 새 설정 꼴 · 레포 수 0개부터 여러 개까지 · 스킬 문서 나눔 · 유출 검사.
+  - 반영했다(4~5단계): 트랙 종류 · 가닥 · git 에서 읽는 상태 · 요구 대조 · 결정 기록 · 「내 차례」.
+  - 아직 없다: 알림 훅 · 플러그인.
 - 숫자(git 명령 약 22회 · 새 세션 약 88k 토큰)는 원래 환경의 실측값이다. 환경마다 다르다.

@@ -52,11 +52,16 @@
 | `skills/control-session/TRACK_OPEN.md` | `~/.claude/skills/control-session/TRACK_OPEN.md` | 예 |
 | `skills/control-session/TRACK_CLOSE.md` | `~/.claude/skills/control-session/TRACK_CLOSE.md` | 예 |
 | `skills/control-session/TRACK_BOARD.md` | `~/.claude/skills/control-session/TRACK_BOARD.md` | 예 |
+| `skills/control-session/DECISIONS.md` | `~/.claude/skills/control-session/DECISIONS.md` | 예 |
 | `skills/control-session/settings.mjs` | `~/.claude/skills/control-session/settings.mjs` | 예 |
 | `skills/control-session/settings.test.mjs` | `~/.claude/skills/control-session/settings.test.mjs` | 예 |
 | `skills/control-session/paths.mjs` | `~/.claude/skills/control-session/paths.mjs` | 예 |
 | `skills/control-session/track-state.mjs` | `~/.claude/skills/control-session/track-state.mjs` | 예 |
 | `skills/control-session/track-state.test.mjs` | `~/.claude/skills/control-session/track-state.test.mjs` | 예 |
+| `skills/control-session/my-turn.mjs` | `~/.claude/skills/control-session/my-turn.mjs` | 예 |
+| `skills/control-session/my-turn.test.mjs` | `~/.claude/skills/control-session/my-turn.test.mjs` | 예 |
+| `skills/control-session/decide.mjs` | `~/.claude/skills/control-session/decide.mjs` | 예 |
+| `skills/control-session/decide.test.mjs` | `~/.claude/skills/control-session/decide.test.mjs` | 예 |
 | `skills/control-session/pair-status.mjs` | `~/.claude/skills/control-session/pair-status.mjs` | 예 |
 | `skills/control-session/pair-status.test.mjs` | `~/.claude/skills/control-session/pair-status.test.mjs` | 예 |
 | `skills/control-session/session-kit.config.example.json` | `~/.claude/skills/control-session/session-kit.config.example.json` | 예 |
@@ -142,14 +147,14 @@ v1 을 쓰고 있었으면, 아래 「옛 설정에서 옮긴다」를 함께 �
    ```
    - 다른 폴더에서 실행하면, 명령 끝에 `--workspace <작업공간>` 을 붙인다.
 5. 결과를 판정한다.
-   - 종료코드 0 이고 첫 줄이 `pair status` 로 시작하면, 통과다.
-   - `repos` 가 `[]` 이면, `레포 없음` 줄과 종료코드 0 이 통과다.
+   - 종료코드 0 이고 첫 줄이 `내 차례` 로 시작하면, 통과다. 그 아래에 `pair status` 줄이 있다.
+   - `repos` 가 `[]` 이면, `pair status` 줄 대신 `레포 없음` 줄이 있다.
    - 종료코드 1 이면, `ERROR:` 줄을 읽고 경로와 이름을 고친다.
-     - 첫 줄이 `pair status` 로 시작하면, `ERROR:` 줄의 쪽만 실패했다. 그 레포의 폴더 이름을 확인한다.
+     - 첫 줄이 `내 차례` 로 시작하면, `ERROR:` 줄의 쪽만 실패했다. 그 레포의 폴더 이름을 확인한다.
      - 첫 줄이 `ERROR:` 이면, 설정이 틀렸거나 지금 폴더가 작업공간 밖이다.
 6. 테스트를 1회 실행한다.
    ```
-   node --test ~/.claude/skills/control-session/pair-status.test.mjs ~/.claude/skills/control-session/track-board.test.mjs ~/.claude/skills/control-session/settings.test.mjs ~/.claude/skills/control-session/track-state.test.mjs
+   node --test ~/.claude/skills/control-session/pair-status.test.mjs ~/.claude/skills/control-session/track-board.test.mjs ~/.claude/skills/control-session/settings.test.mjs ~/.claude/skills/control-session/track-state.test.mjs ~/.claude/skills/control-session/my-turn.test.mjs ~/.claude/skills/control-session/decide.test.mjs
    ```
    - 종료코드 0 이고 `fail 0` 이면, 통과다.
    - 출력을 파이프로 넘기지 않는다. 종료코드가 가려진다.
@@ -158,12 +163,12 @@ v1 을 쓰고 있었으면, 아래 「옛 설정에서 옮긴다」를 함께 �
    ```
    node ~/.claude/skills/control-session/track-board.mjs
    ```
-   - 종료코드 0 이고 첫 줄이 `track-board` 로 시작하면, 통과다. `repos` 가 `[]` 이면, `레포 없음` 줄이 통과다.
+   - 종료코드 0 이고 첫 줄이 `track-board` 로 시작하면, 통과다. `repos` 가 `[]` 이고 트랙이 없으면, `레포 없음` 줄이 통과다.
    - `gitlab` 키를 넣었는데 MR 칸이 모두 `?` 이고 머리 줄에 `FAILED` 가 있으면, `glab` 로그인과 프로젝트 id 를 확인한다.
    - `github` 키를 넣었는데 머리 줄에 `FAILED` 가 있으면, `<owner>/<repo>` 철자를 확인한다. 비공개 레포이면 `GITHUB_TOKEN` 을 확인한다.
 
 - 설정 파일을 다른 자리에 두려면, 환경 변수 `SESSION_KIT_CONFIG` 에 그 경로를 준다.
-  - 워크트리 없는 트랙의 진행 파일은 설정 파일 옆 `<작업공간>/tracks/` 에 있다. 그 폴더도 함께 옮긴다.
+  - 모든 트랙의 결정 기록과 워크트리 없는 트랙의 진행 파일은 설정 파일 옆 `<작업공간>/tracks/` 에 있다. 그 폴더도 함께 옮긴다.
 
 ### 옛 설정에서 옮긴다
 
@@ -250,7 +255,7 @@ graft 를 쓰지 않으면, 이 단계를 건너뛴다.
 1. 사용자가 `<WORKSPACE>/<app>-web` 에서 새 Claude Code 세션을 연다.
 2. 사용자가 「세션 현황」이라고 입력한다.
 3. 결과를 판정한다.
-   - control-session 스킬이 불리고, 플래그 행 표나 `OK` 개수가 나오면 통과다.
+   - control-session 스킬이 불리고, 「내 차례」와 플래그 행 표나 `OK` 개수가 나오면 통과다.
    - 스킬이 불리지 않으면, `~/.claude/skills/control-session/SKILL.md` 자리와 머리(`name`)를 확인한다.
 4. 워크트리 폴더에서 연 세션에 「작업 세션 시작」을 입력하면, work-session 스킬이 불린다.
 5. 작업공간 안의 아무 창에서 `/pair-status` 를 입력하면, 현황 보고가 나온다.
@@ -262,7 +267,7 @@ graft 를 쓰지 않으면, 이 단계를 건너뛴다.
    - 현황 칸이 떠 있으면, 먼저 그 칸에서 Ctrl+C 로 끈다.
    - 설정 파일에 다른 작업공간이 있으면, 이번에 더한 항목만 지운다.
    - `~/.claude/session-kit/denylist.txt` 는 지우지 않는다. 아래 유출 검사가 쓴다.
-   - `~/.claude/session-kit/<작업공간>/tracks/` 는 지우지 않는다. 협의 · 단발 트랙의 진행 파일이 있다.
+   - `~/.claude/session-kit/<작업공간>/tracks/` 는 지우지 않는다. 모든 트랙의 결정 기록과 협의 · 단발 트랙의 진행 파일이 있다.
 2. 2단계 백업이 있으면, 원래 자리로 복사한다.
 3. 원본 폴더마다 `CLAUDE.local.md` 에서 `## 트랙 제안` 절을 지운다.
 4. 6단계를 했으면, 이어받기 명령에서 「워크트리 분기」 절을 지운다.
