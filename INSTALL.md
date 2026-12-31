@@ -130,7 +130,7 @@ v1 을 쓰고 있었으면, 아래 「v1 설정을 옮긴다」 표에서 옛 �
    - `deployBranches` 는 브랜치 이름 목록이다. 예: `["stage", "production"]`.
    - `boardPort` 는 1024 부터 65526 까지의 정수다. 쓰는 중인 번호이면, 다음 번호를 9번까지 본다.
      - 작업공간이 둘 이상이면, 10 이상 떨어진 번호를 하나씩 적는다. 왜: 주소가 띄운 순서에 따라 바뀌지 않는다.
-   - 세션이 읽는 키의 쓰임은 [control-session](skills/control-session/SKILL.md) 「세션이 읽는 키」 절이다.
+   - 세션이 읽는 키의 쓰임은 [control-session](skills/control-session/SKILL.md) 「이름과 설정」 절이다.
    - GitLab 을 쓰면, 사용자에게 GitLab 호스트와 레포마다의 프로젝트 id 를 묻는다. `projects` 의 키는 `side` 값이다.
      ```json
      "gitlab": { "host": "<gitlab 호스트>", "projects": { "web": <web 프로젝트 id>, "api": <api 프로젝트 id> } }

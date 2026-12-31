@@ -301,7 +301,7 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 | `track-state.mjs` | 상태 판정. 현황 칸 · 작업 보드 · `decide.mjs` 도 쓴다 | `SKILL.md` 「상태 줄」, `TRACK_BOARD.md` 「상태」, `TRACK_CLOSE.md` 「병합 확인」 |
 | `track-board.mjs` | 현황 칸. MR 과 탭 이름 읽기는 작업 보드도 쓴다 | `TRACK_BOARD.md` |
 | `board.mjs` · `board-data.mjs` · `board-view.mjs` · `board-server.mjs` · `window-link.mjs` | 작업 보드 | `TRACK_BOARD.md` 「작업 보드」. 출력의 첫 줄을 바꾸면, `commands/board.md` 와 `SKILL.md` 「시작 절차」 |
-| `settings.mjs` | 설정 읽기와 작업공간 고르기 | `INSTALL.md` 「4. 설정 파일을 만든다」. 세션이 읽는 키이면, `SKILL.md` 「세션이 읽는 키」 |
+| `settings.mjs` | 설정 읽기와 작업공간 고르기 | `INSTALL.md` 「4. 설정 파일을 만든다」. 세션이 읽는 키이면, `SKILL.md` 「이름과 설정」 |
 | `paths.mjs` | 실경로 비교. 정션 경로로 실행해도 돌게 한다 | 없음 |
 
 - 표의 `SKILL.md` 는 `skills/control-session/SKILL.md` 입니다.
