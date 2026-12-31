@@ -1,10 +1,12 @@
 # multi-session-kit — Claude Code 세션을 역할별로 나눠 쓰는 구조
 
-Claude Code 창(세션) 하나로 모든 일을 하던 방식을 역할별 여러 창으로 바꾼 기록입니다.
-역할은 관제 창(통합 세션) · 작업 세션 N개 · 기획 세션 · 시험 세션입니다.
+Claude Code 창(세션)을 여러 개 열어 일을 나누고, 진행과 답할 일은 한곳에서 보는 구조입니다.
+메인 창 하나에 할 일을 설명하면, 메인 창이 그 일을 맡을 작업 창을 엽니다. 작업 창들의 진행은 메인 창과 작업 보드에 모이고, 답과 결정은 기록 파일에 남습니다.
+
+이 문서에서는 메인 창을 「관제 창」이라고 부릅니다.
 
 이 저장소는 그 구조를 그대로 옮겨 쓸 수 있게 스킬 · 스크립트 · 설정 조각을 모은 Claude Code 플러그인입니다.
-Claude 에게 「이 저장소의 `INSTALL.md` 대로 설치해 줘」라고 하면 같은 구조가 만들어집니다. 쓸지 말지는 읽는 분이 정합니다.
+Claude 에게 「이 저장소의 `INSTALL.md` 대로 설치해 줘」라고 하면 같은 구조가 만들어집니다. 아직 시험 중인 판이니, 쓰기 전에 아래 「상태」 절을 먼저 봐 주세요.
 
 ## 어떤 문제가 있었나요?
 
@@ -18,6 +20,8 @@ FE 레포와 BE 레포를 함께 고치는 서비스였습니다. 처음에는 F
 
 창마다 역할을 하나씩 줬습니다. 일 하나는 「트랙」이라는 칸에 담고, 트랙마다 폴더와 기록 파일을 따로 줬습니다.
 
+창이 늘어도 사용자가 볼 곳은 늘지 않게 했습니다. 모든 트랙의 진행과 사용자가 답할 일은 관제 창과 작업 보드에 모입니다. 질문과 결정은 트랙마다 한 파일에 남아서, 어느 창에서나 같은 내용을 봅니다.
+
 | 역할 | 여는 자리 | 하는 일 | 하지 않는 일 |
 | - | - | - | - |
 | 사용자 | - | 트랙 개설 · 결정 · 병합을 결재한다. 작업 창과 직접 대화한다 | - |
@@ -28,6 +32,8 @@ FE 레포와 BE 레포를 함께 고치는 서비스였습니다. 처음에는 F
 
 관제 창은 관제탑과 비슷합니다. 비행기(작업 세션)를 직접 몰지 않고, 어느 활주로가 비었는지 보고 이착륙을 허가합니다.
 관제 창은 상설이 아닙니다. 결정을 바로 파일에 적기 때문에, 창을 닫아도 다음 창이 파일만 읽고 이어받습니다.
+
+지금은 이미 열린 작업 창에 새 일을 시키려면, 사용자가 그 창에 직접 말하거나 작업 보드에서 글을 보냅니다. 다음 단계에서는 관제 창이 그 일을 대신 넘기도록 바꿀 계획입니다. 설계는 [docs/design-v3.md](docs/design-v3.md) 에 있습니다.
 
 공유 메모리는 창마다 씁니다. 각 창은 자기 토픽 파일과 `MEMORY.md` 의 자기 줄만 고칩니다. 처음에는 통합 세션만 썼지만, 작업 창의 기록을 옮기는 일이 병목이 되어 바꿨습니다.
 
@@ -68,7 +74,7 @@ FE 레포와 BE 레포를 함께 고치는 서비스였습니다. 처음에는 F
 ```
 
 1. 사용자가 FE 원본 폴더에서 관제 창을 열고 「세션 현황」이라고 말합니다.
-2. 관제 창이 현황판 스크립트를 한 번 돌립니다. 「내 차례」를 먼저 알리고, 손볼 행만 표로 보여 줍니다.
+2. 관제 창이 현황판 스크립트를 한 번 돌립니다. 「내 차례」를 먼저 알리고, 손볼 행만 표로 보여 줍니다. 작업 보드도 띄우고 여는 자리를 알려 줍니다.
 3. 커밋이 남는 일이 들어오면, 관제 창이 종류와 가닥을 붙여 트랙을 제안합니다. 사용자는 예 · 아니오만 답합니다.
 4. 트랙을 열면 관제 창이 작업 창을 띄우고 첫 지시 하나만 보냅니다. 그 뒤에는 사용자가 작업 창과 직접 대화합니다.
    - 협의 · 단발 트랙은 묻지 않습니다. 진행 파일만 만들고 한 줄로 알린 뒤, 지금 창에서 이어 갑니다.
@@ -79,16 +85,27 @@ FE 레포와 BE 레포를 함께 고치는 서비스였습니다. 처음에는 F
 
 ## 현황은 어떻게 보나요?
 
-두 가지가 있습니다. 둘 다 git 을 읽기만 합니다.
+세 가지가 있습니다. 모두 git 을 읽기만 합니다. 작업 보드의 버튼만 창에 글을 보냅니다.
 
 | 도구 | 보이는 자리 | 쓰는 때 |
 | - | - | - |
 | `/session-kit:pair-status` 커맨드 | 그 창의 대화 | 어느 창에서나 짝 상태와 손볼 행을 볼 때 |
 | `/session-kit:track-board` 커맨드 (현황 칸) | herdr 칸 하나 | 트랙 표를 띄워 두고 주기마다 다시 볼 때 |
+| `/session-kit:board` 커맨드 (작업 보드) | 브라우저의 HTML 한 장 | 모든 트랙의 할 일 · 이슈 · 순서를 한 화면에서 보고, 버튼으로 창에 답할 때 |
 
-두 도구 모두 맨 앞에 「내 차례」를 보여 줍니다. 사용자가 할 일을 모든 트랙에서 모은 줄입니다.
+세 도구 모두 맨 앞에 「내 차례」를 보여 줍니다. 사용자가 할 일을 모든 트랙에서 모은 줄입니다.
 
 현황 칸은 행마다 탭 이름 · 트랙 · 브랜치 · 시작 시각 · 푸시 상태 · MR · 상태를 보여 줍니다. 상태는 `시작 전` · `진행` · `푸시됨` · `MR 열림` · `병합됨` 처럼 짧은 낱말입니다. 세션의 자기 보고가 아니라 git 과 GitLab 또는 GitHub 에서 읽은 값입니다. 둘 다 설정하지 않으면 MR 칸은 `?` 로 남고, 나머지는 그대로 보입니다.
+
+작업 보드는 관제 창이 시작할 때 띄웁니다. 1분마다 파일을 새로 만들고, 열어 둔 화면도 스스로 다시 읽습니다. herdr 를 쓰면 별도 탭에서 돌기 때문에, 관제 창을 닫아도 이어집니다. herdr 가 없으면 띄운 창을 닫을 때 멈춥니다. PC 를 껐다 켜면 다시 띄워야 합니다. 칸의 뜻은 [TRACK_BOARD.md](skills/control-session/TRACK_BOARD.md) 「작업 보드」 절에 있습니다.
+
+herdr 를 쓰면 보드에서 바로 답할 수 있습니다. 보드 맨 위의 주소를 열면 버튼이 나옵니다.
+
+- 「내 차례」의 질문에 선택지를 고르거나 글을 써서, 그 작업을 하는 창에 보냅니다.
+- 일하는 창을 멈추고, 멈춘 창을 다시 시작합니다.
+- 도구 사용 허락은 보드에서 하지 못합니다. 버튼을 누르면 그 창으로 옮겨 갑니다.
+
+주소는 이 PC 에서만 열립니다. 다른 웹 페이지가 버튼을 대신 누를 수 없습니다. 쓰다 만 글이 있는 창에는 보내지 않습니다.
 
 ## 현황판은 무엇을 보여 주나요?
 
@@ -176,7 +193,7 @@ refund same=Y OK
 
 ## 설치 개요
 
-플러그인은 아래 두 명령으로 설치합니다. 스킬 두 개 · 커맨드 두 개 · 알림 훅이 함께 들어옵니다.
+플러그인은 아래 두 명령으로 설치합니다. 스킬 두 개 · 커맨드 세 개 · 알림 훅 하나가 함께 들어옵니다.
 
 ```
 claude plugin marketplace add surahha-ha/multi-session-kit
@@ -203,12 +220,12 @@ claude plugin install session-kit@multi-session-kit
 | - | - | - |
 | Claude Code | 예 | 모든 세션 |
 | git | 예 | 워크트리 · 현황판 |
-| Node.js | 예 | `pair-status.mjs` · `track-board.mjs` · `decide.mjs` · `new-decisions.mjs` · 유출 검사. 검증은 v24 에서 했다 |
-| herdr | 아니오 | 작업 세션 창을 자동으로 연다. 현황 칸을 띄운다. 없으면 `cd <워크트리>; claude` 한 줄을 받는다 |
-| glab | 아니오 | 현황 칸의 MR 칸을 GitLab 에서 읽는다. 없으면 MR 칸이 `?` 다. GitHub PR 은 glab 없이 읽는다 |
+| Node.js | 예 | `pair-status.mjs` · `track-board.mjs` · `board.mjs` · `decide.mjs` · `new-decisions.mjs` · 유출 검사. 검증은 v24 에서 했다 |
+| herdr | 아니오 | 작업 세션 창을 자동으로 연다. 현황 칸을 띄운다. 작업 보드의 버튼을 쓴다. 없으면 `cd <워크트리>; claude` 한 줄을 받고, 작업 보드는 보기만 된다 |
+| glab | 아니오 | 현황 칸과 작업 보드의 MR 을 GitLab 에서 읽는다. 없으면 현황 칸의 MR 칸이 `?` 다. GitHub PR 은 glab 없이 읽는다 |
 | graft | 아니오 | 코드 색인 도구. 쓰면 워크트리마다 stamp 를 복사한다 |
 
-herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 나눠 띄우는 도구입니다. 없어도 모든 절차가 돌아가고, 창을 사람이 직접 엽니다.
+herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 나눠 띄우는 도구입니다. 없어도 트랙을 열고 닫는 절차는 그대로 돌아갑니다. 그때는 창을 사람이 직접 엽니다.
 
 ## 파일 지도
 
@@ -217,18 +234,19 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 | `README.md` | 이 소개 |
 | `INSTALL.md` | 설치 · 확인 · 갱신 · 되돌리기 절차 |
 | `docs/design-v2.md` | v2 설계: 결정 · 순서 · 하지 않는 것 |
+| `docs/design-v3.md` | v3 설계: 작업 보드 · 일 넘기기 · 작업 이력. 정한 것과 정할 것 |
 | `.claude-plugin/plugin.json` | 플러그인의 이름과 설명 |
 | `.claude-plugin/marketplace.json` | 이 저장소를 marketplace 로 쓰게 하는 목록 |
 | `hooks/hooks.json` | 알림 훅을 거는 설정 |
 | `skills/control-session/SKILL.md` | 관제 창(통합 세션) 절차 · 닫기 전 기록 · 공유 메모리 쓰기 규칙 |
 | `skills/control-session/TRACK_OPEN.md` | 종류마다 트랙을 여는 절차 |
 | `skills/control-session/TRACK_CLOSE.md` | 종류마다 닫는 조건 · 인수 검증 · 트랙 정리 절차 |
-| `skills/control-session/TRACK_BOARD.md` | 현황 칸을 띄우고 읽는 방법 · 「내 차례」의 조건 · 현황 출력의 세부 |
+| `skills/control-session/TRACK_BOARD.md` | 현황 칸과 작업 보드를 띄우고 읽는 방법 · 「내 차례」의 조건 · 현황 출력의 세부 |
 | `skills/control-session/DECISIONS.md` | 질문과 결정을 적는 방법 |
 | `skills/control-session/settings.mjs` | 설정 파일을 읽고 검사한다 |
 | `skills/control-session/settings.test.mjs` | 설정 테스트 |
 | `skills/control-session/paths.mjs` | 스크립트들이 함께 쓰는 경로 함수 |
-| `skills/control-session/track-state.mjs` | 트랙의 종류 · 가닥 · 상태를 정한다. 현황판과 현황 칸이 함께 쓴다 |
+| `skills/control-session/track-state.mjs` | 트랙의 종류 · 가닥 · 상태를 정한다. 현황판 · 현황 칸 · 작업 보드가 함께 쓴다 |
 | `skills/control-session/track-state.test.mjs` | 종류 · 가닥 · 상태 테스트 |
 | `skills/control-session/my-turn.mjs` | 「내 차례」를 모은다. 결정 기록을 읽는 규칙도 여기에 있다 |
 | `skills/control-session/my-turn.test.mjs` | 「내 차례」 테스트 |
@@ -240,6 +258,16 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 | `skills/control-session/pair-status.test.mjs` | 현황판 테스트 |
 | `skills/control-session/track-board.mjs` | 현황 칸 스크립트 |
 | `skills/control-session/track-board.test.mjs` | 현황 칸 테스트 |
+| `skills/control-session/board.mjs` | 작업 보드 스크립트. 주기마다 다시 만들고, 띄운 셸이 끝나면 멈춘다 |
+| `skills/control-session/board.test.mjs` | 작업 보드 실행 테스트 |
+| `skills/control-session/board-data.mjs` | 작업 보드의 자료를 모은다 |
+| `skills/control-session/board-data.test.mjs` | 작업 보드 자료 테스트 |
+| `skills/control-session/board-view.mjs` | 작업 보드의 자료를 HTML 로 바꾼다 |
+| `skills/control-session/board-view.test.mjs` | 작업 보드 화면 테스트 |
+| `skills/control-session/board-server.mjs` | 버튼이 되는 주소를 띄운다. 요청을 검사하고, 한 일을 기록한다 |
+| `skills/control-session/board-server.test.mjs` | 주소와 요청 검사 테스트 |
+| `skills/control-session/window-link.mjs` | 버튼이 누른 일을 herdr 로 창에 보낸다. 보내도 되는 창인지 먼저 본다 |
+| `skills/control-session/window-link.test.mjs` | 창에 보내기 테스트 |
 | `skills/control-session/find-cwd.ps1` | Windows 전용. 지워지지 않는 워크트리 폴더를 잡은 프로세스를 찾는다 |
 | `skills/control-session/session-kit.config.example.json` | 설정 예시. `~/.claude/session-kit/config.json` 으로 복사해 고친다 |
 | `skills/work-session/SKILL.md` | 작업 세션의 시작 · 진행 · 종료 절차 |
@@ -250,6 +278,7 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 | `skills/work-session/PLAN_TEMPLATE.md` | 기획 문서 틀 |
 | `commands/pair-status.md` | `/session-kit:pair-status` 커맨드. 어느 창에서나 현황을 본다 |
 | `commands/track-board.md` | `/session-kit:track-board` 커맨드. 현황 칸을 띄운다 |
+| `commands/board.md` | `/session-kit:board` 커맨드. 작업 보드를 띄운다 |
 | `snippets/CLAUDE.local.track-proposal.md` | 원본 폴더 `CLAUDE.local.md` 에 넣는 트랙 제안 절 |
 | `snippets/handoff-worktree-branch.md` | 이어받기 명령에 넣는 워크트리 분기 절 |
 | `scripts/plugin.test.mjs` | 매니페스트 · 훅 · 문서의 경로 표기 테스트 |
@@ -266,11 +295,12 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 | 스크립트 | 하는 일 | 함께 고칠 자리 |
 | - | - | - |
 | `pair-status.mjs` | 현황 출력 | `SKILL.md` 「출력 읽는 법」 · 「플래그 코드」, `TRACK_BOARD.md` 「pair-status 출력의 세부」, 이 문서 「현황판은 무엇을 보여 주나요?」 |
-| `my-turn.mjs` | 「내 차례」와 결정 기록 읽기. 현황 · 현황 칸 · `decide.mjs` · `new-decisions.mjs` 가 쓴다 | `TRACK_BOARD.md` 「내 차례」, `TRACK_CLOSE.md` 「요구 대조」 |
+| `my-turn.mjs` | 「내 차례」와 결정 기록 읽기. 현황 · 현황 칸 · 작업 보드 · `decide.mjs` · `new-decisions.mjs` 가 쓴다 | `TRACK_BOARD.md` 「내 차례」, `TRACK_CLOSE.md` 「요구 대조」 |
 | `decide.mjs` | 결정 기록 쓰기와 표시 구역. 적은 번호를 본 기록 파일에도 남긴다 | `DECISIONS.md`. 표시 구역의 줄을 바꾸면, `PROGRESS_TEMPLATE.md` · `PLAN_TEMPLATE.md` |
 | `new-decisions.mjs` | 알림 훅과 본 기록 파일. `decide.mjs` 도 쓴다 | `INSTALL.md` 「5. 알림 훅을 확인한다」, `DECISIONS.md` 「명령」. 알림의 첫 줄을 바꾸면, `work-session/SKILL.md` 「결정 기록」 |
-| `track-state.mjs` | 상태 판정. 현황 칸과 `decide.mjs` 도 쓴다 | `SKILL.md` 「상태 줄」, `TRACK_BOARD.md` 「상태」, `TRACK_CLOSE.md` 「병합 확인」 |
-| `track-board.mjs` | 현황 칸 | `TRACK_BOARD.md` |
+| `track-state.mjs` | 상태 판정. 현황 칸 · 작업 보드 · `decide.mjs` 도 쓴다 | `SKILL.md` 「상태 줄」, `TRACK_BOARD.md` 「상태」, `TRACK_CLOSE.md` 「병합 확인」 |
+| `track-board.mjs` | 현황 칸. MR 과 탭 이름 읽기는 작업 보드도 쓴다 | `TRACK_BOARD.md` |
+| `board.mjs` · `board-data.mjs` · `board-view.mjs` · `board-server.mjs` · `window-link.mjs` | 작업 보드 | `TRACK_BOARD.md` 「작업 보드」. 출력의 첫 줄을 바꾸면, `commands/board.md` 와 `SKILL.md` 「시작 절차」 |
 | `settings.mjs` | 설정 읽기와 작업공간 고르기 | `INSTALL.md` 「4. 설정 파일을 만든다」. 세션이 읽는 키이면, `SKILL.md` 「세션이 읽는 키」 |
 | `paths.mjs` | 실경로 비교. 정션 경로로 실행해도 돌게 한다 | 없음 |
 
@@ -296,14 +326,26 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 
 ## 상태
 
-- 2026-12-03 재설계를 반영했다. 관제 창 비상설 · 지시 중계 없음 · 창마다 공유 메모리 쓰기 · 시험 세션 · 현황 칸이다.
-- 스킬 두 개 · 현황판 · 현황 칸은 실제로 쓰는 중이다.
-- 현황 칸 `--open` 은 Windows 에서만 검증했다.
-- 현황 칸 MR 원천은 GitLab 또는 GitHub 다. GitHub 는 공개 레포 인증 없는 읽기만 실제로 돌려 봤다.
-- v2 로 바꾸는 중이다. 설계와 순서는 [docs/design-v2.md](docs/design-v2.md) 에 있다.
-  - 반영했다(1~3단계): 새 설정 꼴 · 레포 수 0개부터 여러 개까지 · 스킬 문서 나눔 · 유출 검사.
-  - 반영했다(4~5단계): 트랙 종류 · 가닥 · git 에서 읽는 상태 · 요구 대조 · 결정 기록 · 「내 차례」.
-  - 반영했다(6단계): 새 결정 알림 훅.
-  - 반영했다(7단계): 플러그인. 파일을 복사하는 설치는 없앴다.
-  - 아직 없다(8 · 9단계): 첫 적용 대상의 트랙 두 개에서 쓴다. 서비스 플러그인에서 겹치는 부분을 뺀다.
-- 숫자(git 명령 약 22회 · 새 세션 약 88k 토큰)는 원래 환경의 실측값이다. 환경마다 다르다.
+**시험 중인 판입니다.** 만든 사람이 실제 작업에서 써 보는 중입니다. 쓰면서 규칙과 파일 꼴이 바뀔 수 있습니다.
+
+지금 되는 것은 아래와 같습니다.
+
+| 되는 것 | 확인한 범위 |
+| - | - |
+| 플러그인 설치 · 설정 파일 하나로 레포 묶음 다루기 | Windows 에서 설치해 쓴다 |
+| 트랙 열기와 닫기 · 진행 파일 · 요구마다 확인 결과 대조 | 실제 작업에서 시험하는 중이다 |
+| 결정 기록 · 「내 차례」 · 새 결정 알림 훅 | 실제 작업에서 시험하는 중이다 |
+| 현황판과 현황 칸 | 현황 칸을 여는 명령은 Windows 에서만 확인했다. GitHub 는 공개 레포를 인증 없이 읽는 것만 확인했다 |
+| 작업 보드. 1분마다 갱신한다 | Windows 에서만 확인했다 |
+| 작업 보드의 버튼. 답을 보내고, 창을 멈추고, 다시 시작한다 | herdr 가 있어야 된다. Windows 의 시험용 창에서만 확인했다 |
+
+아직 없는 것은 아래와 같습니다.
+
+- 관제 창이 이미 열린 작업 창에 새 일을 넘기지 못합니다.
+- 완료 · 막힘 · 질문을 관제 창이 먼저 알리지 못합니다. 작업 보드나 현황을 열어 봐야 합니다.
+- 결함과 위험을 이슈로 따로 적지 못합니다. 작업 보드의 이슈 칸에는 답을 기다리는 질문만 나옵니다.
+- 끝난 일의 이력을 모아 두고 새 일을 시작할 때 찾아 주지 못합니다.
+
+앞으로 만들 순서는 [docs/design-v3.md](docs/design-v3.md) 에, 지금 구조를 정한 까닭은 [docs/design-v2.md](docs/design-v2.md) 에 있습니다.
+
+「바꾸기 전과 후」의 git 명령 약 22회는 원래 환경에서 잰 값입니다. 환경마다 다릅니다.
