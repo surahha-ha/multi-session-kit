@@ -10,6 +10,9 @@ export const STATE = { unknown: '?', detached: '-', idle: '시작 전', merged: 
 const KINDS = ['코드', '기획', '협의', '시험', '단발'];
 const NO_STREAM = '가닥 없음';
 
+/** 밖의 명령(git · herdr · claude · glab) 하나를 기다리는 시간. 넘으면 그 명령을 끝내고 실패로 본다. */
+export const RUN_TIMEOUT_MS = 20 * 1000;
+
 /** 레포 하나에만 워크트리를 두는 트랙의 폴더 접미사 머리말 -> 종류. */
 export const KIND_BY_PREFIX = { 'plan-': '기획', 'test-': '시험' };
 
@@ -57,17 +60,17 @@ export function sectionTable(text, heading) {
   return (end < 0 ? rest : rest.slice(0, end)).map(tableCells).filter((cells) => !cells.every((c) => /^:?-+:?$/.test(c)));
 }
 
-const META_ROWS = { 종류: 'kind', 가닥: 'stream', 상대: 'party', 기한: 'due', 산출물: 'output', 브랜치: 'branch', '기획 문서': 'plan' };
+const META_ROWS = { 목표: 'goal', 종류: 'kind', 가닥: 'stream', 상대: 'party', 기한: 'due', 산출물: 'output', 브랜치: 'branch', '기획 문서': 'plan' };
 
-/** 괄호로 붙인 설명을 뗀다. 안쪽 괄호부터 뗀다. */
-function withoutNotes(text) {
-  const next = text.replace(/[(（][^()（）]*[)）]/g, ' ');
-  return next === text ? text : withoutNotes(next);
+/** 괄호로 붙인 설명을 뗀다. 안쪽 괄호부터 떼고, 그 자리에 gap 을 둔다. */
+export function withoutNotes(text, gap = ' ') {
+  const next = text.replace(/[(（][^()（）]*[)）]/g, gap);
+  return next === text ? text : withoutNotes(next, gap);
 }
 
-const plain = (text) => withoutNotes(text).replace(/`/g, '').trim();
+export const plain = (text) => withoutNotes(text).replace(/`/g, '').trim();
 
-/** `## 메타` 아래 첫 표 -> { kind, stream, party, due, output, branch, plan }. 없는 행과 빈 칸(`-`)은 키가 없다. */
+/** `## 메타` 아래 첫 표 -> { goal, kind, stream, party, due, output, branch, plan }. 없는 행과 빈 칸(`-`)은 키가 없다. */
 export function parseMeta(text) {
   const meta = {};
   for (const [name, value = ''] of sectionTable(text, '## 메타') ?? []) {
@@ -264,35 +267,42 @@ export function hasOwnCommits(entries, { branch, madeLeft, shared }) {
 
 // ---- git 읽기 ----
 
-export function git(cwd, args) {
+/** git 의 출력. input 은 표준 입력으로 줄 글이다. encoding 이 'buffer' 면 출력을 바이트로 돌려준다. timeout(밀리초) 안에 끝나지 않으면 실패다. */
+export function git(cwd, args, { input, encoding = 'utf8', timeout = RUN_TIMEOUT_MS } = {}) {
   return new Promise((resolve, reject) => {
-    execFile('git', ['-C', cwd, ...args], {
+    const child = execFile('git', ['-C', cwd, ...args], {
       windowsHide: true,
-      maxBuffer: 16 * 1024 * 1024,
+      encoding,
+      timeout,
+      maxBuffer: 64 * 1024 * 1024,
       env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
     }, (err, stdout, stderr) => {
-      if (err) reject(new Error(`git -C ${cwd} ${args.join(' ')}: ${(stderr || err.message).trim().split(/\r?\n/)[0]}`));
+      const why = err && (err.killed ? `${timeout / 1000}초 안에 끝나지 않아 멈췄다` : (String(stderr) || err.message).trim().split(/\r?\n/)[0]);
+      if (err) reject(new Error(`git -C ${cwd} ${args.join(' ')}: ${why}`));
       else resolve(stdout);
     });
+    if (input === undefined) return;
+    child.stdin.on('error', () => {}); // git 이 먼저 끝나면 난다. 실패는 위에서 종료코드로 안다
+    child.stdin.end(input);
   });
 }
 
 const linesOf = (text) => text.split(/\r?\n/).filter(Boolean);
 
 /**
- * 레포의 브랜치 끝 -> { hasRemote, originUrl, heads: Map(브랜치 -> { oid, date, upstream }), origin: Map(브랜치 -> oid) }.
- * upstream 은 원격 브랜치를 지운 뒤에도 남는다.
+ * 레포의 브랜치 끝 -> { hasRemote, originUrl, heads: Map(브랜치 -> { oid, date, upstream, at }), origin: Map(브랜치 -> oid) }.
+ * upstream 은 원격 브랜치를 지운 뒤에도 남는다. date 는 커밋한 날이고 at 은 커밋한 시각(ISO)이다.
  */
 export async function readRefs(repo) {
   const [text, remotes] = await Promise.all([
-    git(repo, ['for-each-ref', '--format=%(refname)%09%(objectname)%09%(committerdate:short)%09%(upstream)', 'refs/heads', 'refs/remotes/origin']),
+    git(repo, ['for-each-ref', '--format=%(refname)%09%(objectname)%09%(committerdate:short)%09%(upstream)%09%(committerdate:iso-strict)', 'refs/heads', 'refs/remotes/origin']),
     git(repo, ['remote', '-v']),
   ]);
   const originUrl = /^origin\t(.+?) \(fetch\)/m.exec(remotes)?.[1] ?? null;
   const refs = { hasRemote: remotes.trim() !== '', originUrl, heads: new Map(), origin: new Map() };
   for (const line of linesOf(text)) {
-    const [name, oid, date, upstream] = line.split('\t');
-    if (name.startsWith('refs/heads/')) refs.heads.set(name.slice('refs/heads/'.length), { oid, date, upstream });
+    const [name, oid, date, upstream, at] = line.split('\t');
+    if (name.startsWith('refs/heads/')) refs.heads.set(name.slice('refs/heads/'.length), { oid, date, upstream, at });
     else refs.origin.set(name.slice('refs/remotes/origin/'.length), oid);
   }
   return refs;
@@ -336,11 +346,19 @@ async function readFetchedAt(gitDirs, originUrl, base) {
   return known.length > 0 ? new Date(Math.max(...known)) : null;
 }
 
-/** rebase · bisect 하는 중인 브랜치 이름. 그 워크트리는 detached 로 보이지만 끝나면 브랜치로 돌아온다. */
-async function readBusyBranches(gitDirs) {
+/** git 폴더 하나에서 rebase · bisect 하는 중인 브랜치 이름, 없으면 undefined. 그 워크트리는 detached 로 보이지만 끝나면 브랜치로 돌아온다. */
+async function busyBranchIn(gitDir) {
   const names = ['rebase-merge/head-name', 'rebase-apply/head-name', 'BISECT_START'];
-  const texts = await Promise.all(gitDirs.flatMap((dir) => names.map((name) => readOr(path.join(dir, name)))));
-  return new Set(texts.map((text) => text.trim().replace(/^refs\/heads\//, '')).filter(Boolean));
+  const texts = await Promise.all(names.map((name) => readOr(path.join(gitDir, name))));
+  return texts.map((text) => text.trim().replace(/^refs\/heads\//, '')).find(Boolean);
+}
+
+const readBusyBranches = async (gitDirs) => new Set((await Promise.all(gitDirs.map(busyBranchIn))).filter(Boolean));
+
+/** 워크트리 폴더에서 rebase · bisect 하는 중인 브랜치 이름, 없으면 undefined. 원본 폴더는 보지 않는다. */
+export async function readBusyBranch(wtPath) {
+  const dir = /^gitdir: (.+)$/m.exec(await readOr(path.join(wtPath, '.git')))?.[1]; // 원본 폴더의 .git 은 폴더라 읽지 못한다
+  return dir && busyBranchIn(path.resolve(wtPath, dir.trim()));
 }
 
 const CONTAINS_LIMIT = 200; // Windows 명령줄 길이 안에 든다

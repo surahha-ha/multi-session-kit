@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, wri
 import os from 'node:os';
 import path from 'node:path';
 import {
-  hideCode,
+  git, hideCode,
   arrangeTracks, entryKind, factsOf, fetchedText, groupByStream, hasOwnCommits, isPushed, judgeState, leftoverBranches,
   ownProgress, parseMeta, parseReflogs, readRefs, readRepoState, rowTrack, sectionTable, soloStateText, soloTrack, stateLine, trackText, writtenNames,
 } from './track-state.mjs';
@@ -64,8 +64,8 @@ test('stateLine: 병합됨에 말을 덧붙이고, 배포 브랜치마다 포함
 const metaDoc = (rows, eol = '\n') => ['# x', '', '## 메타', '', '| 항목 | 값 |', '| - | - |', ...rows, '', '## 태스크', '', '| 종류 | 시험 |', ''].join(eol);
 
 test('parseMeta: 정한 행만 읽는다. 다른 행 · 빈 칸 · 다른 절의 표는 읽지 않는다', () => {
-  const rows = ['| 목표 | 가닥 정리 |', '| 종류 | 협의 |', '| 가닥 | orders |', '| `상대` | 결제팀 \\| 운영팀 |', '| 기한 | 2026-01-05 |', '| 산출물 | - |', '| 브랜치 | |'];
-  const want = { kind: '협의', stream: 'orders', party: '결제팀 | 운영팀', due: '2026-01-05' };
+  const rows = ['| 목표 | 가닥 정리 |', '| 메모 | 읽지 않는 행 |', '| 종류 | 협의 |', '| 가닥 | orders |', '| `상대` | 결제팀 \\| 운영팀 |', '| 기한 | 2026-01-05 |', '| 산출물 | - |', '| 브랜치 | |'];
+  const want = { goal: '가닥 정리', kind: '협의', stream: 'orders', party: '결제팀 | 운영팀', due: '2026-01-05' };
   assert.deepEqual(parseMeta(metaDoc(rows)), want);
   assert.deepEqual(parseMeta(metaDoc(rows, '\r\n')), want);
   assert.deepEqual(parseMeta(metaDoc(['| 산출물 | docs/a.html |', '| 브랜치 | `feat/x` |'])), { output: 'docs/a.html', branch: '`feat/x`' });
@@ -541,6 +541,10 @@ test('readRepoState: 원격은 있는데 origin/<기본 브랜치> 가 없으면
   const state = await readState(repo);
   assert.equal(stateLine(side({ branch: 'feat/a' }), factsOf(state, 'feat/a')), '? | stage ? | production ? | hotfix ?');
   assert.equal(fetchedText(state), '?');
+});
+
+test('git: 시간 안에 끝나지 않으면 멈추고 실패한다', async () => {
+  await assert.rejects(git(tmp, ['hash-object', '--stdin'], { timeout: 1500 }), /1\.5초 안에 끝나지 않아 멈췄다/); // 표준 입력을 기다리며 매달린다
 });
 
 test('factsOf: 읽지 못한 레포와 모르는 브랜치는 ?', () => {

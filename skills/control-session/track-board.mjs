@@ -3,7 +3,7 @@
 // 표 앞에 사용자가 할 일(「내 차례」)을 보인다. 그 규칙은 my-turn.mjs 에 있다.
 // Read-only: local git through pair-status (no fetch), `herdr tab list` / `herdr agent list`,
 // and one optional MR source: GitLab GET through `glab api`, or GitHub GET through the built-in fetch.
-// Exception: `--open` creates or focuses a herdr tab and starts the watch in it.
+// Exception: `--open` creates or focuses a herdr tab and starts the watch in it. 작업 보드(board.mjs)의 --open 도 여기의 openTab 을 쓴다.
 // Pure functions are exported; git, herdr, glab, network and file-system calls live in the outer layer only.
 //
 // 작업공간은 pair-status.mjs 와 같은 방법으로 고른다(settings.mjs). 여기서만 읽는 작업공간의 선택 키:
@@ -18,7 +18,7 @@ import { myTurn, turnLines } from './my-turn.mjs';
 import { collectRows, errorLines, turnState, upstreamText } from './pair-status.mjs';
 import { isDirectRun } from './paths.mjs';
 import { baseBranchOf, loadWorkspace, noRepoLine, repoPaths, takeWorkspaceArg } from './settings.mjs';
-import { arrangeTracks, git, isMissing, judgeState, localDay, pad2, soloStateText, STATE, stateText } from './track-state.mjs';
+import { arrangeTracks, git, isMissing, judgeState, localDay, pad2, RUN_TIMEOUT_MS, soloStateText, STATE, stateText } from './track-state.mjs';
 
 const MR_INTERVAL_MS = 60 * 1000;
 // GitHub allows 60 unauthenticated requests per hour per IP. Two repos every 5 minutes use 24 of them.
@@ -26,12 +26,12 @@ const MR_INTERVAL_MS = 60 * 1000;
 const GITHUB_ANON_INTERVAL_MS = 5 * 60 * 1000;
 const GITHUB_API = 'https://api.github.com';
 const DEFAULT_WATCH_SEC = 15;
-const RUN_TIMEOUT_MS = 20 * 1000;
 const OPEN_WAIT_MS = 15 * 1000;
+const OPEN_POLL_MS = 250;
 
 const TURN_MAX = 7;
 
-const MR_OPEN = 'MR 열림';
+export const MR_OPEN = 'MR 열림';
 export const HEADER = ['탭 이름', '트랙', '레포', '브랜치', '시작', '커밋/푸시', 'MR', '상태'];
 
 // ---- settings ----
@@ -107,6 +107,7 @@ export function fromGithubPulls(list) {
       source_branch: sameRepo ? p.head.ref : null,
       target_branch: p.base ? p.base.ref : null,
       updated_at: p.updated_at,
+      web_url: p.html_url,
     };
   });
 }
@@ -119,11 +120,10 @@ export function normPath(p) {
 }
 
 /**
- * `herdr tab list` and `herdr agent list` stdout -> Map(normPath(agent cwd) -> [tab label, ...]).
- * The agent row gives cwd and tab_id; the tab row with that tab_id gives the label. One tab is listed once per path.
- * Returns null when either text is not herdr list JSON.
+ * `herdr tab list` and `herdr agent list` stdout -> agent rows with the label of their tab. The tab row with the agent's tab_id gives it.
+ * Rows without a known tab are dropped. Returns null when either text is not herdr list JSON.
  */
-export function tabLabelsByPath(tabText, agentText) {
+function labeledAgents(tabText, agentText) {
   let tabs;
   let agents;
   try {
@@ -134,14 +134,27 @@ export function tabLabelsByPath(tabText, agentText) {
   }
   if (!Array.isArray(tabs) || !Array.isArray(agents)) return null;
   const labelOf = new Map(tabs.map((t) => [t.tab_id, t.label]));
+  return agents.filter((a) => labelOf.has(a.tab_id)).map((a) => ({ ...a, label: labelOf.get(a.tab_id) }));
+}
+
+/** herdr list JSON 두 개 -> Map(normPath(agent cwd) -> [tab label, ...]). One tab is listed once per path. null 이면 읽지 못했다. */
+export function tabLabelsByPath(tabText, agentText) {
+  const agents = labeledAgents(tabText, agentText);
+  if (!agents) return null;
   const seen = new Map();
   for (const a of agents) {
-    if (!a.cwd || !labelOf.has(a.tab_id)) continue;
+    if (!a.cwd) continue;
     const key = normPath(a.cwd);
     if (!seen.has(key)) seen.set(key, new Map());
-    seen.get(key).set(a.tab_id, labelOf.get(a.tab_id));
+    seen.get(key).set(a.tab_id, a.label);
   }
   return new Map([...seen].map(([key, byTab]) => [key, [...byTab.values()]]));
+}
+
+/** herdr list JSON 두 개 -> Map(세션 id -> 탭 이름). null 이면 읽지 못했다. */
+export function tabLabelsBySession(tabText, agentText) {
+  const agents = labeledAgents(tabText, agentText);
+  return agents && new Map(agents.filter((a) => a.agent_session?.value).map((a) => [a.agent_session.value, a.label]));
 }
 
 /** Tab cell of one worktree path. '-' when herdr was not read (null) or no session runs in that path. */
@@ -350,26 +363,28 @@ export function descendants(procs, rootPid) {
 }
 
 const NAME_ARG = String.raw`--workspace\s+(?:"([^"]*)"|(\S+))`;
-const WATCH = new RegExp(String.raw`(?:^|[\s"'\\/])track-board\.mjs["']?(?:\s+${NAME_ARG})?\s+--watch(?:\s|$)`);
+const THIS_BOARD = { tab: BOARD_TAB, script: 'track-board.mjs' };
 
-/** 이 작업공간의 watch 면 true. 손으로 띄워 이름이 없는 watch 는 어느 작업공간인지 알 수 없어 맞는 것으로 본다. */
-function isWatch(p, workspaceName) {
+/** 이 작업공간에서 script 를 되풀이하는 프로세스면 true. 손으로 띄워 이름이 없는 watch 는 어느 작업공간인지 알 수 없어 맞는 것으로 본다. pid(이 작업공간의 watch 의 번호. 모르면 null)를 주면 그 번호일 때만 맞다. */
+function isWatch(p, workspaceName, { script, pid }) {
   const cmdline = p.cmdline || '';
-  if (!/^node(\.exe)?$/i.test(p.name) || !WATCH.test(cmdline)) return false;
+  const watch = new RegExp(String.raw`(?:^|[\s"'\\/])${script.replaceAll('.', '\\.')}["']?(?:\s+${NAME_ARG})?\s+--watch(?:\s|$)`);
+  if (!/^node(\.exe)?$/i.test(p.name) || !watch.test(cmdline)) return false;
   const named = new RegExp(String.raw`\s${NAME_ARG}`).exec(cmdline);
-  return !named || (named[1] ?? named[2]) === workspaceName;
+  if (!named) return pid === undefined || p.pid === pid;
+  return (named[1] ?? named[2]) === workspaceName;
 }
 
 /**
  * herdr panes -> what `--open` does. pane = { paneId, tabId, label (of its tab), agent (a coding agent holds it), procs (below its shell) }.
- * A pane whose shell runs the watch -> focus, whatever its tab is called. Else an idle shell in a BOARD_TAB tab -> rerun. Else create.
+ * A pane whose shell runs the watch of `script` -> focus, whatever its tab is called. Else an idle shell in a tab named `tab` -> rerun. Else create.
  * An agent's pane is never the board: a watch below it runs in the background, not on screen.
  */
-export function planOpen(panes, workspaceName) {
+export function planOpen(panes, workspaceName, { tab, ...watch } = THIS_BOARD) {
   const shells = panes.filter((p) => !p.agent);
-  const live = shells.find((p) => p.procs.some((proc) => isWatch(proc, workspaceName)));
+  const live = shells.find((p) => p.procs.some((proc) => isWatch(proc, workspaceName, watch)));
   if (live) return { action: 'focus', tabId: live.tabId };
-  const idle = shells.find((p) => p.label === BOARD_TAB && p.procs.length === 0);
+  const idle = shells.find((p) => p.label === tab && p.procs.length === 0);
   if (idle) return { action: 'rerun', tabId: idle.tabId, paneId: idle.paneId };
   return { action: 'create' };
 }
@@ -393,7 +408,7 @@ export function boardCommand(cwd, script, workspaceName) {
 
 // ---- thin I/O layer ----
 
-function run(cmd, args, env) {
+export function run(cmd, args, env) {
   return new Promise((resolve, reject) => {
     // timeout: a hung herdr or glab must not stop the watch loop; the call then counts as failed.
     execFile(cmd, args, { windowsHide: true, timeout: RUN_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024, env: env || process.env }, (err, stdout) => {
@@ -403,10 +418,10 @@ function run(cmd, args, env) {
   });
 }
 
-async function readTabs() {
+/** herdr 의 탭과 세션. read 는 tabLabelsByPath 또는 tabLabelsBySession 이다. herdr 가 없거나 실패하면 null. */
+export async function readTabs(read) {
   try {
-    const [tabText, agentText] = await Promise.all([run('herdr', ['tab', 'list']), run('herdr', ['agent', 'list'])]);
-    return tabLabelsByPath(tabText, agentText);
+    return read(...await Promise.all([run('herdr', ['tab', 'list']), run('herdr', ['agent', 'list'])]));
   } catch {
     return null;
   }
@@ -441,6 +456,18 @@ async function readMrLists(settings, token) {
   return Object.fromEntries(await Promise.all(Object.entries(ids).map(async ([side, id]) => [side, await read(id)])));
 }
 
+/** 아직 MR 을 읽지 않은 상태: { mrAt: 마지막에 읽은 때, mrs: { <쪽>: MR 목록 | null }, mrFailed: 읽지 못한 쪽 }. */
+export const noMrs = () => ({ mrAt: -Infinity, mrFailed: [], mrs: {} });
+
+/** 읽을 때가 됐으면 MR 을 다시 읽어 state 에 넣는다. MR 원천을 설정하지 않았으면 아무것도 하지 않는다. */
+export async function refreshMrs(state, settings, now) {
+  const token = process.env.GITHUB_TOKEN;
+  if (!(settings.gitlab || settings.github) || now - state.mrAt < mrIntervalMs(settings, token)) return;
+  state.mrAt = now;
+  state.mrs = await readMrLists(settings, token);
+  state.mrFailed = Object.keys(state.mrs).filter((r) => state.mrs[r] === null);
+}
+
 /** 원본 폴더의 { sha, ahead }: refs/remotes/origin/<브랜치> 의 끝과 앞선 로컬 커밋 수. 그 ref 가 없으면 sha 가 null 이다. 레포를 읽지 못했으면 null. */
 async function readOrigin(side) {
   if (side.branch && side.facts.sha === undefined) return null;
@@ -472,13 +499,8 @@ async function readStart(side, root) {
 }
 
 async function frame(state, watch, now, workspace, settings) {
-  const token = process.env.GITHUB_TOKEN;
-  if ((settings.gitlab || settings.github) && now - state.mrAt >= mrIntervalMs(settings, token)) {
-    state.mrAt = now;
-    state.mrs = await readMrLists(settings, token);
-    state.mrFailed = Object.keys(state.mrs).filter((r) => state.mrs[r] === null);
-  }
-  const [data, tabs] = await Promise.all([collectRows(workspace), readTabs()]);
+  await refreshMrs(state, settings, now);
+  const [data, tabs] = await Promise.all([collectRows(workspace), readTabs(tabLabelsByPath)]);
   const { rows, solos, errors } = data;
   const failed = errors.length > 0;
   const sides = new Map();
@@ -534,38 +556,48 @@ async function readPanes() {
   }));
 }
 
-/** Start the watch in an idle pane and wait until its process shows, so that the next `--open` finds it. */
-async function startBoard(paneId, cwd, workspaceName) {
-  const self = fileURLToPath(import.meta.url).replace(/\\/g, '/');
-  await herdr('pane', 'run', paneId, boardCommand(cwd, self, workspaceName));
-  // Not `pane wait-output`: on a rerun the last frame of the dead watch is still on screen and would match.
-  const deadline = Date.now() + OPEN_WAIT_MS;
-  while (planOpen(await readPanes(), workspaceName).action !== 'focus') {
-    if (Date.now() > deadline) throw new Error(`the watch did not start in pane ${paneId}`);
+/**
+ * `--open`: one pane that runs `<script> --watch` -> { action, tabId } (action as in planOpen).
+ * kind = { tab, script (a file of this folder), pid (isWatch), focus: false 면 사용자의 초점을 옮기지 않는다, started(): 띄운 것이 돌기 시작했나. 없으면 프로세스가 보일 때까지 기다린다 }.
+ */
+export async function openTab(workspace, kind) {
+  try {
+    return await openPane(workspace, kind);
+  } catch (err) {
+    // execFile messages carry the command's stderr on further lines; --open reports one line.
+    throw new Error(err.message.trim().replace(/\s*[\r\n]+\s*/g, ' '));
   }
 }
 
-/** `--open`: one board pane for the user. Returns the line to print. */
-async function openBoard(workspace) {
+async function openPane(workspace, kind) {
   if (process.env.HERDR_ENV !== '1') throw new Error('not inside herdr (HERDR_ENV is not 1)');
   // readProcesses reads the process table with PowerShell. Elsewhere, run --watch in a pane by hand.
   if (process.platform !== 'win32') throw new Error('--open runs on Windows only; run --watch in a herdr pane by hand');
   const repos = repoPaths(workspace);
   const [firstRepo = workspace.root] = Object.values(repos);
-  const plan = planOpen(await readPanes(), workspace.name);
-  if (plan.action === 'focus') {
-    await herdr('tab', 'focus', plan.tabId);
-    return `현황 칸이 이미 떠 있다. 그 탭으로 옮겼다(${plan.tabId}).`;
-  }
-  if (plan.action === 'rerun') {
-    await herdr('tab', 'focus', plan.tabId);
-    await startBoard(plan.paneId, firstRepo, workspace.name);
-    return `현황 칸 탭에서 다시 실행했다(${plan.tabId}).`;
+  const { action, tabId, paneId } = planOpen(await readPanes(), workspace.name, kind);
+  if (action !== 'create' && kind.focus) await herdr('tab', 'focus', tabId);
+  if (action === 'focus') return { action, tabId };
+
+  /** Start the watch in an idle pane and wait until it runs, so that the next `--open` finds it. */
+  const start = async (pane) => {
+    const script = fileURLToPath(new URL(kind.script, import.meta.url)).replace(/\\/g, '/');
+    await herdr('pane', 'run', pane, boardCommand(firstRepo, script, workspace.name));
+    // Not `pane wait-output`: on a rerun the last frame of the dead watch is still on screen and would match.
+    const started = kind.started ?? (async () => planOpen(await readPanes(), workspace.name, kind).action === 'focus');
+    for (const deadline = Date.now() + OPEN_WAIT_MS; !await started();) {
+      if (Date.now() > deadline) throw new Error(`the watch did not start in pane ${pane}`);
+      await new Promise((resolve) => setTimeout(resolve, OPEN_POLL_MS));
+    }
+  };
+  if (action === 'rerun') {
+    await start(paneId);
+    return { action, tabId };
   }
   const herdrId = pickWorkspace((await herdr('workspace', 'list')).workspaces, repos);
-  const made = await herdr('tab', 'create', ...(herdrId ? ['--workspace', herdrId] : []), '--cwd', firstRepo, '--label', BOARD_TAB, '--focus');
-  await startBoard(made.root_pane.pane_id, firstRepo, workspace.name);
-  return `현황 칸 탭을 새로 띄웠다(${made.tab.tab_id}).`;
+  const made = await herdr('tab', 'create', ...(herdrId ? ['--workspace', herdrId] : []), '--cwd', firstRepo, '--label', kind.tab, kind.focus ? '--focus' : '--no-focus');
+  await start(made.root_pane.pane_id);
+  return { action, tabId: made.tab.tab_id };
 }
 
 async function main() {
@@ -580,16 +612,14 @@ async function main() {
     }
   }
   if (open) {
-    try {
-      console.log(await openBoard(workspace));
-    } catch (err) {
-      // execFile messages carry the command's stderr on further lines; --open reports one line.
-      throw new Error(err.message.trim().replace(/\s*[\r\n]+\s*/g, ' '));
-    }
+    const { action, tabId } = await openTab(workspace, { ...THIS_BOARD, focus: true });
+    console.log({
+      focus: `현황 칸이 이미 떠 있다. 그 탭으로 옮겼다(${tabId}).`, rerun: `현황 칸 탭에서 다시 실행했다(${tabId}).`, create: `현황 칸 탭을 새로 띄웠다(${tabId}).`,
+    }[action]);
     return 0;
   }
   const settings = boardSettings(workspace);
-  const state = { mrAt: -Infinity, mrFailed: [], mrs: {} };
+  const state = noMrs();
   if (watchSec === null) {
     const { text, failed } = await screen(state, null, Date.now(), workspace, settings);
     console.log(text);

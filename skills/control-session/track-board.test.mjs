@@ -7,7 +7,7 @@ import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  normPath, tabLabelsByPath, tabCell, formatTime, parseReflogOldest, startCell,
+  normPath, tabLabelsByPath, tabLabelsBySession, tabCell, formatTime, parseReflogOldest, startCell,
   pickMr, mrCell, judgeStatus, displayWidth, boardLines, renderTable, parseArgs,
   formatClock, headLine, BOARD_TAB, descendants, planOpen, pickWorkspace, boardCommand, boardSettings, mrQuery,
   prQuery, githubHeaders, mrIntervalMs, fromGithubPulls, boardTurn, boardTurnLines, clip,
@@ -105,7 +105,7 @@ test('mrIntervalMs: 토큰 없는 GitHub 는 레포 수와 상관없이 시간�
 // ---- GitHub PR list -> MR shape. Fields follow the REST "List pull requests" response; values are fake. ----
 
 const pr = (number, extra = {}) => ({
-  number, state: 'open', merged_at: null, updated_at: '2026-12-01T10:00:00Z',
+  number, html_url: `https://github.com/acme/shop-web/pull/${number}`, state: 'open', merged_at: null, updated_at: '2026-12-01T10:00:00Z',
   head: { ref: 'feat/x', sha: 'a'.repeat(40), repo: { full_name: 'acme/shop-web' } },
   base: { ref: 'develop', repo: { full_name: 'acme/shop-web' } },
   ...extra,
@@ -120,6 +120,7 @@ test('fromGithubPulls: open -> opened, merged_at set -> merged, closed without m
   assert.deepEqual(out.map((m) => m.state), ['opened', 'merged', 'closed']);
   assert.deepEqual(out[0], {
     iid: 1, mark: '#', state: 'opened', sha: 'a'.repeat(40), source_branch: 'feat/x', target_branch: 'develop', updated_at: '2026-12-01T10:00:00Z',
+    web_url: 'https://github.com/acme/shop-web/pull/1',
   });
 });
 
@@ -207,6 +208,16 @@ test('tab match: two agents in one tab give one label; two tabs on one path give
   );
   assert.equal(tabCell(labels, 'C:/w/infra'), '1');
   assert.equal(tabCell(labels, 'C:/w/myapp-web'), '1,2');
+});
+
+test('tabLabelsBySession: 세션 id 로 탭 이름을 찾는다. 세션 id 나 탭이 없는 행은 뺀다', () => {
+  const session = (value) => ({ agent_session: { agent: 'claude', kind: 'id', value } });
+  const labels = tabLabelsBySession(
+    tabJson([tab('wA:t1', '쿠폰'), tab('wB:t1', '장바구니')]),
+    agentJson([agent('wA:t1', 'C:\\w\\x', session('s-1')), agent('wB:t1', 'C:\\w\\x', session('s-2')), agent('wB:t1', 'C:\\w\\x'), agent('wZ:t9', 'C:\\w\\x', session('s-3'))]),
+  );
+  assert.deepEqual([...labels], [['s-1', '쿠폰'], ['s-2', '장바구니']]);
+  assert.equal(tabLabelsBySession('herdr: command not found', agentJson([])), null);
 });
 
 test('tab match: an agent whose tab_id is not in the tab list is skipped', () => {
@@ -618,6 +629,26 @@ test('planOpen: several 현황 칸 tabs -> the busy one is skipped, the idle one
   const busy = pane('busy', { label: BOARD_TAB, procs: [otherProc] });
   const idle = pane('idle', { label: BOARD_TAB });
   assert.deepEqual(planOpen([busy, idle]), { action: 'rerun', tabId: 't-idle', paneId: 'idle' });
+});
+
+test('planOpen: 탭 이름과 스크립트를 넘기면 그것만 찾는다. 작업 보드와 현황 칸은 서로의 것이 아니다', () => {
+  const board = { tab: '작업 보드', script: 'board.mjs' };
+  const running = proc(1, 100, 'node.exe', 'node "C:/k/board.mjs" --watch --workspace "myapp"');
+  assert.deepEqual(planOpen([pane('a', { procs: [watchProc] }), pane('b', { label: BOARD_TAB })], 'myapp', board), { action: 'create' });
+  assert.deepEqual(planOpen([pane('a', { procs: [running] })], 'myapp'), { action: 'create' });
+  assert.deepEqual(planOpen([pane('a', { procs: [running] })], 'myapp', board), { action: 'focus', tabId: 't-a' });
+  assert.deepEqual(planOpen([pane('a', { label: '작업 보드' })], 'myapp', board), { action: 'rerun', tabId: 't-a', paneId: 'a' });
+  assert.deepEqual(planOpen([pane('a', { procs: [proc(1, 100, 'node.exe', 'node C:/k/boardxmjs --watch')] })], 'myapp', board), { action: 'create' });
+});
+
+test('planOpen: 도는 watch 의 번호를 넘기면, 이름 없는 watch 는 그 번호일 때만 이 작업공간의 것이다', () => {
+  const board = (pid) => ({ tab: '작업 보드', script: 'board.mjs', pid });
+  const panes = (cmdline) => [pane('a', { procs: [proc(7, 100, 'node.exe', cmdline)] })];
+  const nameless = panes('node "C:/k/board.mjs" --watch');
+  assert.deepEqual(planOpen(nameless, 'myapp', board(7)), { action: 'focus', tabId: 't-a' });
+  for (const pid of [8, null]) assert.deepEqual(planOpen(nameless, 'myapp', board(pid)), { action: 'create' }, String(pid));
+  assert.deepEqual(planOpen(panes('node C:/k/board.mjs --workspace myapp --watch'), 'myapp', board(null)), { action: 'focus', tabId: 't-a' });
+  assert.deepEqual(planOpen(panes('node C:/k/board.mjs --workspace other --watch'), 'myapp', board(7)), { action: 'create' });
 });
 
 test('descendants: children and grandchildren of the pane shell, not the shell itself or its siblings', () => {

@@ -12,8 +12,8 @@ import { countOpenChecks, myTurn, parseDecisions, parseRequirements, turnLines }
 import { isDirectRun } from './paths.mjs';
 import { baseBranchOf, loadWorkspace, noRepoLine, repoPaths, takeWorkspaceArg, tracksDir } from './settings.mjs';
 import {
-  arrangeTracks, factsOf, fetchedText, git, isDirty, isMissing, isUpstreamGone, judgeState, KIND_BY_PREFIX, leftoverBranches, localDay, parseMeta, readRefs,
-  readRepoState, rowTrack, sectionTable, soloTrack, STATE, stateLine, trackText,
+  arrangeTracks, factsOf, fetchedText, git, hideCode, isDirty, isMissing, isUpstreamGone, judgeState, KIND_BY_PREFIX, leftoverBranches, localDay, parseMeta,
+  plain, readRefs, readRepoState, rowTrack, sectionTable, soloTrack, STATE, stateLine, trackText,
 } from './track-state.mjs';
 
 // Fixed flag order in output. Row-level codes first, then side-level codes.
@@ -35,30 +35,64 @@ export function isPendingDecision(taskCell, statusKey) {
 // Task status words of the progress file (PROGRESS_TEMPLATE.md) -> count key.
 export const PROGRESS_STATUS = { '완료': 'done', '진행': 'doing', '막힘': 'blocked', '대기': 'waiting' };
 
+/** 칸에 적은 값. 빈 칸 · `-` · 틀의 자리 표시(`<…>`)는 null. */
+const writtenCell = (value) => (/^(?:-|<[^<>]*>)?$/.test(value) ? null : value);
+
+/** `## 막힘` 아래 첫 표 -> Map(ID -> 원인). */
+function parseCauses(text) {
+  const [header = [], ...rows] = sectionTable(text, '## 막힘') ?? [];
+  const [id, cause] = [header.indexOf('ID'), header.indexOf('원인')];
+  return new Map(id < 0 || cause < 0 ? [] : rows.map((cells) => [plain(cells[id] ?? ''), writtenCell(cells[cause] ?? '')]));
+}
+
 /**
- * First table under `## 태스크` -> { done, doing, blocked, waiting, decide, total }.
- * `decide` counts rows where isPendingDecision(`태스크` cell, status) holds; 0 when the `태스크` column is absent.
+ * First table under `## 태스크` -> [{ id, task, deps, status, note, reason }]. deps 는 `의존` 칸의 글 그대로다. 없는 칸은 빈 글이다.
  * Returns null (unparsed) when the section, the table, its header, or its `상태` column is absent,
  * when a row has a different cell count, or when a status is not a known word.
- * A trailing parenthesis on the status is ignored: `막힘(승인 필요)` counts as blocked.
+ * A trailing parenthesis on the status goes to `note` (null when absent): `막힘(승인 필요)` counts as blocked.
+ * reason 은 막힌 까닭이다: 「막힘」 표의 원인, 없으면 `결과` 칸, 없으면 상태의 괄호 안. 막힌 태스크가 아니거나 적지 않았으면 null.
  */
-export function parseProgressTable(text) {
+export function parseProgressTasks(text) {
   const table = sectionTable(text, '## 태스크');
   if (!table?.length) return null;
   const [header, ...rows] = table;
-  const col = header.indexOf('상태');
-  const taskCol = header.indexOf('태스크');
-  if (col < 0) return null;
-  const counts = { done: 0, doing: 0, blocked: 0, waiting: 0, decide: 0, total: 0 };
+  if (!header.includes('상태')) return null;
+  const causes = parseCauses(text);
+  const tasks = [];
   for (const cells of rows) {
     if (cells.length !== header.length) return null;
-    const key = PROGRESS_STATUS[cells[col].replace(/\s*\(.*\)$/, '')];
-    if (!key) return null;
-    counts[key] += 1;
-    counts.total += 1;
-    if (taskCol >= 0 && isPendingDecision(cells[taskCol], key)) counts.decide += 1;
+    const cell = (name) => cells[header.indexOf(name)] ?? '';
+    const [, word, note] = /^(.*?)\s*(?:\((.*)\))?$/.exec(cell('상태'));
+    const status = PROGRESS_STATUS[word];
+    if (!status) return null;
+    const id = plain(cell('ID'));
+    const reason = status === 'blocked' ? causes.get(id) ?? writtenCell(cell('결과')) ?? note ?? null : null;
+    tasks.push({ id, task: cell('태스크'), deps: cell('의존'), status, note: note ?? null, reason });
+  }
+  return tasks;
+}
+
+/** 태스크들 -> { done, doing, blocked, waiting, decide, total }. `decide` counts rows where isPendingDecision(`태스크` cell, status) holds. */
+function countTasks(tasks) {
+  const counts = { done: 0, doing: 0, blocked: 0, waiting: 0, decide: 0, total: tasks.length };
+  for (const { task, status } of tasks) {
+    counts[status] += 1;
+    if (isPendingDecision(task, status)) counts.decide += 1;
   }
   return counts;
+}
+
+/** 진행 파일의 태스크 건수. 태스크 표를 읽지 못하면 null. */
+export function parseProgressTable(text) {
+  const tasks = parseProgressTasks(text);
+  return tasks && countTasks(tasks);
+}
+
+/** 진행 파일의 제목 줄에서 「진행 파일」이라는 말을 뗀 것. 제목이 없거나 자리 표시면 null. */
+export function parseProgressTitle(text) {
+  const found = /^# +(.+?)\s*$/m.exec(hideCode(text));
+  const title = found?.[1].replace(/^진행(?: 파일)?\s*[—:-]\s*|\s*[—:-]?\s*진행 파일$/g, '').trim();
+  return writtenCell(title ?? '');
 }
 
 /** One progress entry { file, counts|null } as an ASCII line (non-ASCII file name chars -> '?'). */
@@ -259,16 +293,20 @@ export async function namesIn(dir, ending) {
   return names.filter((n) => n.endsWith(ending)).sort().map((n) => n.slice(0, -ending.length));
 }
 
-/** 폴더의 진행 파일들 -> [{ name, file, path, counts|null, meta, requirements, openChecks }]. 읽지 못한 것은 { name, file, path, counts: null, meta: {}, error } 다. */
+/** 폴더의 진행 파일들 -> [{ name, file, path, text, title, tasks|null, counts|null, meta, requirements, openChecks }]. 읽지 못한 것은 { name, file, path, tasks: null, counts: null, meta: {}, error } 다. */
 export async function readProgress(dir) {
   return Promise.all((await namesIn(dir, PROGRESS_END)).map(async (name) => {
     const file = name + PROGRESS_END;
     const entry = { name, file, path: path.join(dir, file) };
     try {
       const text = await readFile(entry.path, 'utf8');
-      return { ...entry, counts: parseProgressTable(text), meta: parseMeta(text), requirements: parseRequirements(text), openChecks: countOpenChecks(text) };
+      const tasks = parseProgressTasks(text);
+      return {
+        ...entry, text, title: parseProgressTitle(text), tasks, counts: tasks && countTasks(tasks),
+        meta: parseMeta(text), requirements: parseRequirements(text), openChecks: countOpenChecks(text),
+      };
     } catch (error) {
-      return { ...entry, counts: null, meta: {}, error };
+      return { ...entry, tasks: null, counts: null, meta: {}, error };
     }
   }));
 }

@@ -123,10 +123,13 @@ v1 을 쓰고 있었으면, 아래 「v1 설정을 옮긴다」 표에서 옛 �
    | `deployBranches` | 상태 줄에서 배포 브랜치에 들어갔는지 본다 | 현황 스크립트 |
    | `gitlab` | GitLab 의 MR 을 현황 칸에서 본다 | `track-board.mjs` |
    | `github` | GitHub 의 PR 을 현황 칸에서 본다 | `track-board.mjs` |
+   | `boardPort` | 작업 보드의 주소가 쓰는 포트를 바꾼다. 없으면 47610 이다 | `board.mjs` |
    | `homeRepo` | 진행 파일을 `repos` 의 첫 레포가 아닌 레포에 둔다 | 세션(Claude) |
    | `riskCommand` | 병합 전에 커밋 위험도를 판정하는 명령이 있다 | 세션(Claude) |
 
    - `deployBranches` 는 브랜치 이름 목록이다. 예: `["stage", "production"]`.
+   - `boardPort` 는 1024 부터 65526 까지의 정수다. 쓰는 중인 번호이면, 다음 번호를 9번까지 본다.
+     - 작업공간이 둘 이상이면, 10 이상 떨어진 번호를 하나씩 적는다. 왜: 주소가 띄운 순서에 따라 바뀌지 않는다.
    - 세션이 읽는 키의 쓰임은 [control-session](skills/control-session/SKILL.md) 「세션이 읽는 키」 절이다.
    - GitLab 을 쓰면, 사용자에게 GitLab 호스트와 레포마다의 프로젝트 id 를 묻는다. `projects` 의 키는 `side` 값이다.
      ```json
@@ -159,6 +162,10 @@ v1 을 쓰고 있었으면, 아래 「v1 설정을 옮긴다」 표에서 옛 �
    - `gitlab` 키를 넣었는데 머리 줄에 `FAILED` 가 있으면, `glab` 로그인과 프로젝트 id 를 확인한다.
    - `github` 키를 넣었는데 머리 줄에 `FAILED` 가 있으면, `<owner>/<repo>` 철자를 확인한다. 비공개 레포이면 `GITHUB_TOKEN` 을 확인한다.
    - 이 커맨드는 Windows 에서만 돈다. 다른 OS 이면, [TRACK_BOARD.md](skills/control-session/TRACK_BOARD.md) 「직접 실행 · 끄기」를 따른다.
+8. 사용자가 `<WORKSPACE>` 안의 창에서 `/session-kit:board` 를 부른다.
+   - 답에 나온 파일을 브라우저로 연다. 제목이 「작업 보드」이고 머리에 갱신 시각이 있으면, 통과다.
+   - herdr 를 쓰면, 답에 나온 주소도 연다. 창 옆에 버튼이 있으면, 통과다.
+   - Windows 의 herdr 이면, 「작업 보드」 탭도 생긴다. 그 탭을 닫지 않는다. 닫으면, 보드가 멈춘다.
 
 - 설정 파일을 다른 자리에 두려면, 환경 변수 `SESSION_KIT_CONFIG` 에 그 경로를 준다.
   - 모든 트랙의 결정 기록과 워크트리 없는 트랙의 진행 파일은 설정 파일 옆 `<작업공간>/tracks/` 에 있다. 그 폴더도 함께 옮긴다.
@@ -261,6 +268,9 @@ graft 를 쓰지 않으면, 이 단계를 건너뛴다.
 2. 열린 창을 다시 열거나, 그 창에서 `/reload-plugins` 를 부른다.
 3. 현황 칸이 떠 있으면, 그 칸에서 Ctrl+C 로 끈다. 그다음 `/session-kit:track-board` 로 다시 띄운다.
    - 왜: 떠 있는 칸은 옛 판의 스크립트를 계속 돌린다.
+4. 작업 보드를 다시 띄운다. `/session-kit:board` 를 부른다.
+   - 먼저 「작업 보드」 탭을 닫는다. 왜: 옛 판의 보드가 계속 돈다.
+   - 탭이 없으면, 띄운 창에서 그 백그라운드 실행을 끝낸다. 그 창을 다시 열었으면, 옛 보드는 이미 멈췄다.
 
 - 이 marketplace 의 자동 갱신은 기본으로 꺼져 있다. 새 판이 필요할 때 위 명령을 돌린다.
 - 설정 파일과 결정 기록은 그대로다. 갱신은 `~/.claude/session-kit/` 을 건드리지 않는다.
@@ -318,7 +328,7 @@ v1 을 쓰던 환경에서만 한다. 스크립트는 옛 꼴을 읽지 않는�
 
 ## 되돌린다
 
-1. 현황 칸이 떠 있으면, 그 칸에서 Ctrl+C 로 끈다.
+1. 현황 칸이 떠 있으면, 그 칸에서 Ctrl+C 로 끈다. 작업 보드가 돌면, 「작업 보드」 탭을 닫는다. 탭이 없으면, 띄운 창에서 그 백그라운드 실행을 끝낸다.
 2. 플러그인을 지운다. 알림 훅은 플러그인이 걸었으므로 따로 지우지 않는다.
    ```
    claude plugin uninstall session-kit@multi-session-kit
@@ -331,6 +341,7 @@ v1 을 쓰던 환경에서만 한다. 스크립트는 옛 꼴을 읽지 않는�
    - `~/.claude/session-kit/denylist.txt` 는 지우지 않는다. 아래 유출 검사가 쓴다.
    - `~/.claude/session-kit/<작업공간>/tracks/` 는 지우지 않는다. 모든 트랙의 결정 기록과 협의 · 단발 트랙의 진행 파일이 있다.
    - `~/.claude/session-kit/<작업공간>/seen/` 은 지워도 된다. 알림 훅이 창마다 본 기록을 적은 파일이다.
+   - `~/.claude/session-kit/<작업공간>/` 의 `board.html` · `board-state.json` · `board-actions.jsonl` · `board-main.json` · `board.lock` 은 지워도 된다. 작업 보드가 만든 파일이다.
 4. 원본 폴더마다 `CLAUDE.local.md` 에서 `## 트랙 제안` 절을 지운다.
 5. 7단계를 했으면, 이어받기 명령에서 「워크트리 분기」 절을 지운다.
 6. 6 · 8단계에서 `.git/info/exclude` 에 더한 줄을 지운다.

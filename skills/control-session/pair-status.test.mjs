@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import {
   parseWorktreePorcelain, suffixOf, pairWorktrees, parseStatusV2,
   sideFlags, sameBranch, rowFlags, formatSide,
-  parseProgressTable, formatProgress, isSingleRepoTrack, isPendingDecision, turnState,
+  parseProgressTable, parseProgressTasks, parseProgressTitle, formatProgress, isSingleRepoTrack, isPendingDecision, turnState,
 } from './pair-status.mjs';
 
 const WEB_PORCELAIN = [
@@ -373,6 +373,35 @@ test('rowFlags: suffixes other than plan- and test- still get UNPAIRED', () => {
 // ---- 스크립트 직접 실행: 임시 폴더의 버리는 레포(`git init` + worktree)만 쓴다. 원격도 네트워크도 없다 ----
 
 const SCRIPT = fileURLToPath(new URL('./pair-status.mjs', import.meta.url));
+test('parseProgressTasks: 줄마다 번호 · 글 · 의존 · 상태를 읽는다. 막힌 까닭은 막힘 표, 결과 칸, 상태의 괄호 순서로 찾는다', () => {
+  const doc = progressDoc([
+    '| `T1` | 쿠폰 칸 | - | 완료(취소) | 뺐다 |',
+    '| T2 | 결제 a \\| b | T1 | 진행 | |',
+    '| T9 | 할인 | T1 · T2 | 막힘 | 결과 칸 |',
+    '| T4 | 배송 | - | 막힘 | 주소를 모른다 |',
+    '| T5 | 환불 | - | 막힘(승인 필요) | - |',
+    '| T6 | 반품 | - | 막힘 | <근거> |',
+  ]);
+  assert.deepEqual(parseProgressTasks(doc), [
+    { id: 'T1', task: '쿠폰 칸', deps: '-', status: 'done', note: '취소', reason: null },
+    { id: 'T2', task: '결제 a | b', deps: 'T1', status: 'doing', note: null, reason: null },
+    { id: 'T9', task: '할인', deps: 'T1 · T2', status: 'blocked', note: null, reason: '승인 대기' },
+    { id: 'T4', task: '배송', deps: '-', status: 'blocked', note: null, reason: '주소를 모른다' },
+    { id: 'T5', task: '환불', deps: '-', status: 'blocked', note: '승인 필요', reason: '승인 필요' },
+    { id: 'T6', task: '반품', deps: '-', status: 'blocked', note: null, reason: null },
+  ]);
+  assert.equal(parseProgressTasks('# 표 없음\n'), null);
+  assert.equal(parseProgressTasks(progressDoc([taskRow('T1', '보류')])), null);
+});
+
+test('parseProgressTitle: 「진행 파일」이라는 말을 뗀다. 자리 표시와 코드 블록의 제목은 읽지 않는다', () => {
+  assert.equal(parseProgressTitle('# 쿠폰 발급 — 진행 파일\n'), '쿠폰 발급');
+  assert.equal(parseProgressTitle('```\n# 예시\n```\n\n# 진행 — 장바구니 — 2차\r\n'), '장바구니 — 2차');
+  assert.equal(parseProgressTitle('# 주문 진행 파일\n'), '주문');
+  assert.equal(parseProgressTitle('# <트랙 이름> — 진행 파일\n'), null);
+  assert.equal(parseProgressTitle('## 메타\n'), null);
+});
+
 const gitIn = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args],
   { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
 

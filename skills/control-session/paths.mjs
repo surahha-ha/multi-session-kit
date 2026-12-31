@@ -17,6 +17,19 @@ export function isDirectRun(importMetaUrl) {
   return Boolean(process.argv[1]) && sameFile(realOf(process.argv[1]), realOf(fileURLToPath(importMetaUrl)));
 }
 
+/**
+ * dir 이 든 워크트리(`git worktree add` 로 만든 것)의 폴더. 원본 레포 안이거나 레포 밖이면 null.
+ * git 은 워크트리의 `.git` 을 폴더가 아니라 `gitdir: <원본>/.git/worktrees/<이름>` 이 적힌 파일로 둔다.
+ */
+export function worktreeOf(dir) {
+  for (let at = path.resolve(dir), up; ; at = up) {
+    const dotGit = path.join(at, '.git');
+    if (fs.existsSync(dotGit)) return fs.statSync(dotGit).isFile() && /^gitdir: .*\.git[\\/](.*[\\/])?worktrees[\\/]/.test(fs.readFileSync(dotGit, 'utf8')) ? at : null;
+    up = path.dirname(at);
+    if (up === at) return null;
+  }
+}
+
 /** dir 이 root 자신이거나 그 아래면 true. */
 export function isInside(dir, root) {
   const rel = path.relative(realOf(root), realOf(dir));

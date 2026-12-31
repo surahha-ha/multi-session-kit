@@ -97,6 +97,13 @@ test('readWorkspaces: deployBranches 는 글자 목록이다. 없어도 된다',
   }
 });
 
+test('readWorkspaces: boardPort 는 1024 부터 65526 까지의 정수다. 없어도 된다', () => {
+  for (const ok of [undefined, null, 1024, 65526]) assert.doesNotThrow(() => read({ workspaces: { myapp: ws({ boardPort: ok }) } }), String(ok));
+  for (const bad of [0, 1023, 65527, 5000.5, '5000', [5000]]) {
+    assert.throws(() => read({ workspaces: { myapp: ws({ boardPort: bad }) } }), /workspace "myapp": "boardPort" must be a whole number from 1024 to 65526/, JSON.stringify(bad));
+  }
+});
+
 test('readWorkspaces: 작업공간 이름은 폴더 이름으로 쓸 수 있어야 한다', () => {
   for (const ok of ['myapp', 'my app', '내 작업', 'a.b-c_1', 'console']) assert.doesNotThrow(() => read({ workspaces: { [ok]: ws() } }), ok);
   for (const bad of ['', '.', '..', '../x', 'a/b', 'a\\b', 'C:', 'a*', 'a"b', 'x.', 'x ', ' x', '-x', 'a\nb', 'con', 'NUL', 'com1.x']) {

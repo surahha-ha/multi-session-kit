@@ -9,6 +9,7 @@
 //     "baseBranch": "develop",                                          선택. 없으면 develop
 //     "deployBranches": ["stage"],                                      선택. 포함 여부를 볼 배포 브랜치
 //     "streams": [{ "id": "orders", "title": "주문" }],                 선택. 가닥. 적은 순서가 우선순위다
+//     "boardPort": 47610,                                             선택. 작업 보드의 주소. board.mjs 가 읽는다
 //     "gitlab": {...}, "github": {...}                                  선택. track-board.mjs 가 읽는다
 // } } }
 import { readFileSync } from 'node:fs';
@@ -61,6 +62,9 @@ function checkWorkspace(name, ws) {
   }
   if (!absent(ws.deployBranches) && !(Array.isArray(ws.deployBranches) && ws.deployBranches.every(isText))) {
     throw bad('"deployBranches" must be a list of branch names');
+  }
+  if (!absent(ws.boardPort) && !(Number.isInteger(ws.boardPort) && ws.boardPort >= 1024 && ws.boardPort <= 65526)) { // 쓰는 중이면 다음 번호를 9번까지 본다
+    throw bad('"boardPort" must be a whole number from 1024 to 65526');
   }
   if (absent(ws.streams)) return;
   if (!Array.isArray(ws.streams)) throw bad('"streams" must be a list');
