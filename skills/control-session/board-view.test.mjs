@@ -68,12 +68,16 @@ test('renderBoard: 자료의 어느 칸에 태그가 들어와도 글로만 남�
     workspace: evil, notices: [evil], tracks: [track],
     turns: [{ trackId: evil, what: evil, text: evil, since: evil, where: evil }],
     looseWindows: [{ name: evil, folder: evil, state: evil }],
-    issues: ['approval', 'waiting_other'].map((status) => ({ trackId: evil, id: evil, title: evil, detail: `${evil}.`, status, since: evil, to: evil })),
+    issues: [
+      ...['approval', 'waiting_other'].map((status) => ({ trackId: evil, id: evil, title: evil, detail: `${evil}.`, status, since: evil, to: evil })),
+      ...['open', 'review', 'resolved'].map((status) => ({ trackId: evil, id: evil, title: evil, detail: `${evil}.`, status, since: '2026-01-09 10:00', note: `${evil} ${status}` })),
+    ],
   }));
   assert.equal(html.includes('alert(1)</script>'), false);
   assert.equal(html.includes('<script>alert'), false);
   assert.equal(html.match(/<script>/g).length, 2); // 화면이 스스로 쓰는 것 두 개
   assert.equal(html.match(/<\/script>/g).length, 2);
+  for (const status of ['review', 'resolved']) assert.ok(html.includes(`&lt;script&gt;alert(1)&lt;/script&gt;&quot;&#39;&#96; ${status}</span>`), status); // 빼지 않고 글로 보인다
 });
 
 test('renderBoard: 병합 요청의 주소가 http(s) 가 아니면 글로만 보인다', () => {
@@ -91,7 +95,7 @@ test('renderBoard: 밖의 자원을 부르지 않는다', () => {
 
 test('renderBoard: 빈 자료이면 칸마다 없다고 말한다', () => {
   const html = renderBoard(makeBoard());
-  for (const line of ['지금 답하실 일이 없습니다.', '열린 작업이 없습니다. 작업을 시작하면 여기에 나옵니다.', '오늘 끝낸 일이 아직 없습니다', '앞의 일을 기다리는 할 일이 없습니다.', '미해결 · 검토 중 · 해결은 아직 기록하지 않습니다.']) {
+  for (const line of ['지금 답하실 일이 없습니다.', '열린 작업이 없습니다. 작업을 시작하면 여기에 나옵니다.', '오늘 끝낸 일이 아직 없습니다', '앞의 일을 기다리는 할 일이 없습니다.']) {
     assert.equal(html.split(line).length, 2, line);
   }
   assert.doesNotMatch(html.split('<main>')[1].split('</main>')[0], /class="notice"|undefined|NaN|null/);
@@ -101,7 +105,7 @@ test('renderBoard: 읽지 못한 것이 있으면, 빈 칸에 없다고 하지 �
   const none = /답하실 일이 없습니다|열린 작업이 없습니다|아직 없습니다|할 일이 없습니다|>없습니다</;
   const records = renderBoard(makeBoard({ unread: { windows: false, records: true } }));
   assert.doesNotMatch(records, none);
-  assert.equal(records.match(/지금 보이는 것은 없습니다\. 다만 못 읽은 것이 있습니다\./g).length, 10); // 내 차례 · 메인 창의 일 · 작업 창의 일 · 할 일 넷 · 이슈 둘 · 순서
+  assert.equal(records.match(/지금 보이는 것은 없습니다\. 다만 못 읽은 것이 있습니다\./g).length, 13); // 내 차례 · 메인 창의 일 · 작업 창의 일 · 할 일 넷 · 이슈 다섯 · 순서
   const windows = renderBoard(makeBoard({ unread: { windows: true, records: false } }));
   assert.match(sectionOf(windows, 'mine'), /다만 못 읽은 것이 있습니다/); // 창이 답을 기다리는지 모른다
   assert.match(windows, /열린 작업이 없습니다/); // 작업은 다 읽었다
@@ -240,12 +244,28 @@ test('트랙은 받은 순서대로 보인다', () => {
 
 // ---- 할 일과 이슈 ----
 
-test('앞으로 할 일은 트랙마다 셋만 보이고 나머지는 접는다', () => {
-  const tasks = Array.from({ length: 25 }, (_, i) => makeTask(`T${i + 1}`));
-  const todo = sectionOf(renderBoard(makeBoard({ tracks: [makeTrack('coupon', { tasks })] })), 'todo');
-  const [shown, folded] = todo.split('<details class="more"');
-  assert.deepEqual([shown, folded].map((part) => part.match(/class="card /g).length), [3, 22]);
-  assert.match(folded, /나머지 <b>22<\/b>건/);
+/** 칸의 트랙별 묶음 -> [트랙의 이름, 보이는 카드 수, 접은 수]. */
+const groupsOf = (column) => column.split('<div class="grp"').slice(1).map((g) => [/<h4>([^<]+) /.exec(g)[1], g.split('<details class="more"')[0].match(/data-item/g).length, Number(/나머지 <b>(\d+)/.exec(g)?.[1] ?? 0)]);
+
+test('앞으로 할 일과 진행 중은 트랙마다 셋만 보이고 나머지는 접는다', () => {
+  const tasksOf = (n) => ['waiting', 'doing'].flatMap((status) => Array.from({ length: n }, (_, i) => makeTask(`${status}${i + 1}`, { status })));
+  const html = renderBoard(makeBoard({ tracks: [makeTrack('coupon', { tasks: tasksOf(25) }), makeTrack('cart', { tasks: tasksOf(1) })] }));
+  for (const id of ['todo', 'doing']) assert.deepEqual(groupsOf(sectionOf(html, id)), [['coupon 이름', 3, 22], ['cart 이름', 1, 0]], id);
+});
+
+test('막힘과 승인 대기는 많아도 묶거나 접지 않는다. 사용자가 답할 것이다', () => {
+  const tasks = Array.from({ length: 30 }, (_, i) => makeTask(`T${i + 1}`, { status: 'blocked' }));
+  const issues = tasks.map(({ id }) => ({ trackId: 'coupon', id, title: id, detail: '', status: 'approval', since: null, to: null }));
+  const html = renderBoard(makeBoard({ tracks: [makeTrack('coupon', { tasks })], issues }));
+  for (const id of ['blocked', 'approval']) {
+    assert.equal(sectionOf(html, id).match(/data-item/g).length, 30, id);
+    assert.doesNotMatch(sectionOf(html, id), /class="(?:more|grp)"/, id);
+  }
+});
+
+test('「앞으로 할 일」과 「미해결」은 나머지 칸들의 아래에 따로 있다', () => {
+  const rows = [...renderBoard(makeBoard()).matchAll(/<div class="board">(.*?)<\/div>\n<section class="col"[^>]*aria-labelledby="(\w+)"/gs)];
+  assert.deepEqual(rows.map(([, row, below]) => [...[...row.matchAll(/aria-labelledby="(\w+)"/g)].map((m) => m[1]), below]), [['doing', 'blocked', 'done', 'todo'], ['review', 'approval', 'other', 'resolved', 'open']]);
 });
 
 test('막힌 까닭은 카드를 펼치지 않아도 보인다', () => {
@@ -255,7 +275,33 @@ test('막힌 까닭은 카드를 펼치지 않아도 보인다', () => {
   assert.doesNotMatch(summary, /환불 응답을 본다/);
 });
 
-test('이슈는 승인 대기와 다른 팀 답 대기 두 칸이다. 오래 기다린 것이 위다', () => {
+test('이슈는 다섯 칸이다. 검토 중에는 검토 글, 해결에는 근거와 해결한 때가 나온다', () => {
+  const issue = (id, status, since, more = {}) => ({ trackId: 'coupon', id, title: `${id} 이슈`, detail: '', status, since, note: null, ...more });
+  const html = renderBoard(makeBoard({
+    tracks: [makeTrack('coupon')],
+    issues: [
+      issue('I1', 'open', '2026-01-09 10:00', { detail: '결제를 다시 누르면 난다' }), issue('I2', 'open', '2026-01-02 10:00'),
+      issue('I3', 'review', '2026-01-10 09:00', { note: '주문 창이 고치는 중이다' }),
+      issue('I4', 'resolved', '2026-01-08 09:00', { note: 'a1b2c3d' }), issue('I5', 'resolved', '2026-01-10 11:00', { note: '!74' }),
+    ],
+  }));
+  const names = [...html.slice(html.indexOf('<h2>이슈</h2>'), html.indexOf('무엇이 무엇을 기다리나')).matchAll(/<h3 id="\w+">([^<]+) <span class="n">(\d+)/g)].map(([, name, n]) => `${name} ${n}`);
+  assert.deepEqual(names, ['검토 중 1', '승인 대기 0', '다른 팀 답 대기 0', '해결 2', '미해결 2']);
+  const open = sectionOf(html, 'open');
+  assert.deepEqual(open.match(/I\d 이슈/g), ['I2 이슈', 'I1 이슈']);
+  assert.match(open, /I1 · 1월 9일 10:00부터.*<p>결제를 다시 누르면 난다<\/p>/);
+  assert.match(sectionOf(html, 'review'), /I3 이슈.*주문 창이 고치는 중이다.*I3 · 09:00부터/);
+  assert.match(sectionOf(html, 'resolved'), /I5 이슈.*!74.*I5 · 11:00<.*I4 이슈.*a1b2c3d.*I4 · 1월 8일 09:00</); // 늦게 해결한 것이 위다
+});
+
+test('미해결 이슈와 다른 팀 답 대기는 트랙마다 셋만 보이고 나머지는 접는다', () => {
+  const issues = ['open', 'waiting_other'].flatMap((status) => ['coupon', 'cart'].flatMap((trackId) => Array.from({ length: 30 }, (_, i) => ({ trackId, id: `I${i + 1}`, title: `${i + 1}번 이슈`, detail: '', status, since: '2026-01-02 10:00', note: null }))));
+  const html = renderBoard(makeBoard({ tracks: [makeTrack('coupon'), makeTrack('cart')], issues }));
+  assert.match(sectionOf(html, 'open'), /미해결 <span class="n">60</);
+  for (const id of ['open', 'other']) assert.deepEqual(groupsOf(sectionOf(html, id)), [['coupon 이름', 3, 27], ['cart 이름', 3, 27]], id);
+});
+
+test('승인 대기와 다른 팀 답 대기는 질문에서 나온다. 오래 기다린 것이 위다', () => {
   const issue = (id, status, since, to = null) => ({ trackId: 'coupon', id, title: `${id} 질문`, detail: '', status, since, to });
   const html = renderBoard(makeBoard({
     tracks: [makeTrack('coupon')],

@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { replaceFile } from './decide.mjs';
-import { openQuestions } from './my-turn.mjs';
+import { openQuestions, parseIssues } from './my-turn.mjs';
 import { collectRows, isPendingDecision, isSingleRepoTrack, parseProgressTasks } from './pair-status.mjs';
 import { isInside } from './paths.mjs';
 import { tracksDir } from './settings.mjs';
@@ -19,6 +19,7 @@ const TITLE_MIN = 4;
 const WINDOW_LIMIT = 4;
 const STALL_MS = 2 * 60 * 60 * 1000;
 const FRESH_MS = 5 * 60 * 1000;
+const RESOLVED_MS = 7 * 24 * 60 * 60 * 1000; // 해결한 이슈를 보이는 동안
 const BLOB_BATCH = 50;
 const ANSWER_MAX = 1000; // 이보다 긴 줄에는 보드에서 답하지 못한다. 답과 함께 창에 보내는 글이다
 
@@ -48,16 +49,19 @@ function clipText(text, max) {
 /** 번호만 적은 괄호: `(D16 · D22)` · `(W-1~W-10)`. */
 const NUMBERS_ONLY = /\s*[(（][A-Z]{1,2}-?\d+(?:[\s·,~/①-⑳]|[A-Z]{1,2}-?\d+)*[)）]/g;
 
+/** 번호뿐인 말: `질문 1번` · `질문 13번(다시 물음)`. 이것만으로는 무엇인지 모른다. */
+const NUMBER_HEAD = /^(?:\S+ )?\d+번(?:\s*[(（].*[)）])?$/;
+
 const unmark = (text) => text.replace(/[`*]|~~/g, '');
 
-/** 할 일의 글 -> 짧은 제목: 첫 `: ` · ` — ` · 문장 끝의 앞. 앞에 붙인 괄호 설명과 결정 번호 괄호, 백틱과 별표는 뗀다. 길면 괄호 안 설명을 빼고 자른다. */
+/** 할 일의 글 -> 짧은 제목: 첫 `: ` · ` — ` · 문장 끝의 앞. 그 앞이 번호뿐이면 다음 자리에서 자른다. 앞에 붙인 괄호 설명과 결정 번호 괄호, 백틱과 별표는 뗀다. 길면 괄호 안 설명을 빼고 자른다. */
 export function shortTitle(text) {
   const bare = text.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(NUMBERS_ONLY, '').trim();
   const lead = /^_+(?=\s*[^\s_])/.exec(/^[(（]/.test(bare) ? hideInner(bare) : '')?.[0].length ?? 0;
   const body = bare.slice(lead).trim();
   const clean = (part) => unmark(part).replace(/[\s.。·,:：]+$/, '').trim();
   const cuts = [...hideInner(body).matchAll(/[:：](?=\s|$)| — |(?<=[.?!。])(?=\s|$)/g)].map((m) => clean(body.slice(0, m.index)));
-  const title = cuts.find((part) => [...part].length >= TITLE_MIN) ?? clean(body);
+  const title = cuts.find((part) => [...part].length >= TITLE_MIN && !NUMBER_HEAD.test(part)) ?? clean(body);
   return [...title].length <= TITLE_MAX ? title : clipText(withoutNotes(title, '').replace(/\s+/g, ' ').trim(), TITLE_MAX);
 }
 
@@ -510,10 +514,31 @@ function withTurnKeys(turns) {
   return all.map(({ turn, id, key }) => ({ ...turn, tooLong: [...(turn.text ?? '')].length > ANSWER_MAX, key: twins.get(key).length > 1 ? hashOf(key, id) : key }));
 }
 
-/** 결정 기록의 열린 질문들 -> 이슈. */
+/** 결정 기록의 열린 질문들 -> 「이슈」의 승인 대기 · 다른 팀 답 대기. */
 const questionsOf = (decisions) => decisions.filter((d) => d.log).flatMap(({ name, log }) => openQuestions(log).map((q) => ({
   trackId: name, id: q.id, title: shortTitle(q.text), detail: q.text, status: q.to ? 'waiting_other' : 'approval', since: q.at, to: q.to ?? null,
 })));
+
+/**
+ * 결정 기록에 적은 이슈들 -> { issues, unread: [{ name, message }] }. 해결한 지 RESOLVED_MS 가 넘은 것은 뺀다.
+ * status 는 open · review · resolved 다. since 는 그 상태가 된 때, note 는 검토 글이나 해결의 근거다.
+ */
+function issuesOf(decisions, now) {
+  const from = localMinute(new Date(now - RESOLVED_MS));
+  const unread = [];
+  const issues = decisions.filter((d) => d.log).flatMap(({ name, text }) => {
+    try {
+      return [...parseIssues(text).values()].filter(({ resolved }) => !resolved || resolved.at >= from).map(({ id, at, title, detail, review, resolved }) => {
+        const last = resolved ?? review ?? { at, text: null };
+        return { trackId: name, id, title, detail, status: resolved ? 'resolved' : review ? 'review' : 'open', since: last.at, note: last.text };
+      });
+    } catch (err) {
+      unread.push({ name: `이슈 기록 ${name}`, message: err.message });
+      return [];
+    }
+  });
+  return { issues, unread };
+}
 
 /** 메인 창 -> { sessionId, name }. 그 세션이 자료에 열린 창으로 없으면 null. 다른 창으로 대신하지 않는다. */
 export function mainOf({ tracks, looseWindows }, sessionId) {
@@ -544,7 +569,8 @@ export async function collectBoard(workspace, {
   const data = await readTracks(all);
   // rebase 하는 중인 트랙에 커밋 · 푸시나 병합을 하라고 하지 않는다. myTurn 은 읽지 못한 행에 그 줄을 만들지 않는다
   const turn = boardTurn({ ...data, rows: data.rows.map((row) => (row.busy ? { ...row, unread: true } : row)) }, { mrs: mr.mrs, baseBranch: settings.baseBranch, today: localDay(new Date(now)) });
-  const issues = questionsOf(data.decisions);
+  const questions = questionsOf(data.decisions);
+  const written = issuesOf(data.decisions, now);
   const items = arrangeTracks(data.rows, data.solos, workspace.streams).groups.flatMap((g) => g.items);
   const files = new Map(await Promise.all(items.map(async (item) => [item, await filesOf(item)])));
 
@@ -564,7 +590,7 @@ export async function collectBoard(workspace, {
     ...approvalsOf(allFiles),
   ])).map(({ name, what, text, about, id, since }) => {
     const trackId = name.replace(/ \(트랙 없음\)$/, '');
-    const asked = issues.find((q) => q.trackId === trackId && what === `질문 ${q.id}`);
+    const asked = questions.find((q) => q.trackId === trackId && what === `질문 ${q.id}`);
     const where = windowsOf(trackId)?.map((w) => w.name).join(', ') || null;
     return { trackId, what, text, about, id, since: asked?.since ?? since, where, sessionId: null, choices: asked ? choicesOf(asked.detail) : [] };
   }).sort(byWait);
@@ -599,7 +625,7 @@ export async function collectBoard(workspace, {
   const busy = (agents ?? []).filter((a) => a.kind === 'interactive' && a.status === 'busy').length;
   if (busy > WINDOW_LIMIT) notices.unshift(`작업 중인 창이 ${busy}개입니다. ${WINDOW_LIMIT}개까지를 권합니다.`);
   if (mr.mrFailed.length > 0) notices.push(`병합 요청 목록을 읽지 못했습니다: ${mr.mrFailed.join(', ')}`);
-  notices.push(...data.errors.map(({ name, message }) => `읽지 못했습니다. ${name}: ${message}`));
+  notices.push(...[...data.errors, ...written.unread].map(({ name, message }) => `읽지 못했습니다. ${name}: ${message}`));
   const unread = turn.unread.filter(isUnreadPart);
   if (unread.length > 0) notices.push(`읽지 못한 칸이 있습니다: ${unread.join(', ')}`);
   const hidden = data.rows.filter(hasHiddenPlan).map(idOf);
@@ -612,8 +638,8 @@ export async function collectBoard(workspace, {
     turns,
     tracks: tracks.map((track) => ({ track, rank: rankOf(track) })).sort((a, b) => a.rank - b.rank).map(({ track }) => track),
     looseWindows: windows.loose.map(({ sessionId, name, folder, state }) => ({ sessionId, name, folder, state })),
-    issues,
+    issues: [...questions, ...written.issues],
     main: null, // 부르는 쪽이 mainOf 로 채운다
-    unread: { windows: !agents, records: data.errors.length + unread.length + hidden.length > 0 },
+    unread: { windows: !agents, records: data.errors.length + written.unread.length + unread.length + hidden.length > 0 },
   };
 }

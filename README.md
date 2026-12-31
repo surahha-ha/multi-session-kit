@@ -169,11 +169,11 @@ refund same=Y OK
 
 플래그의 전체 뜻은 [control-session 스킬](skills/control-session/SKILL.md) 「플래그 코드」 표에 있습니다. 상태의 뜻은 그 문서의 「상태 줄」 표에 있습니다. 「내 차례」에 나오는 조건은 [TRACK_BOARD.md](skills/control-session/TRACK_BOARD.md) 「내 차례」 절에 있습니다.
 
-## 질문과 결정은 어디에 남나요?
+## 질문 · 결정 · 이슈는 어디에 남나요?
 
-트랙마다 결정 기록 파일이 하나 있습니다. 세션은 `decide.mjs` 로 질문(Q)과 결정(D)을 한 줄씩 덧붙입니다. 번호는 스크립트가 매깁니다.
+트랙마다 결정 기록 파일이 하나 있습니다. 세션은 `decide.mjs` 로 질문(Q) · 결정(D) · 이슈(I)를 한 줄씩 덧붙입니다. 이슈는 이번에 고치지 않는 결함 · 위험 · 정하지 않은 일입니다. 번호는 스크립트가 매깁니다.
 
-이 파일은 git 밖에 있습니다. 그래서 작업 창이 적은 질문을 관제 창이 바로 보고, 관제 창이 적은 결정을 작업 창이 바로 봅니다. 플러그인의 알림 훅은 다른 창이 적은 기록을 작업 창의 다음 입력 때 대화에 넣습니다. 병합하기 전에 `decide.mjs export` 가 사본을 진행 파일에 옮깁니다. 결정은 그때 레포에 남습니다.
+이 파일은 git 밖에 있습니다. 그래서 작업 창이 적은 질문을 관제 창이 바로 보고, 관제 창이 적은 결정을 작업 창이 바로 봅니다. 플러그인의 알림 훅은 다른 창이 적은 질문과 결정을 작업 창의 다음 입력 때 대화에 넣습니다. 이슈는 알리지 않고 작업 보드에만 보입니다. 병합하기 전에 `decide.mjs export` 가 사본을 진행 파일에 옮깁니다. 결정은 그때 레포에 남습니다.
 
 쓰는 법은 [DECISIONS.md](skills/control-session/DECISIONS.md) 에 있습니다.
 
@@ -242,7 +242,7 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 | `skills/control-session/TRACK_OPEN.md` | 종류마다 트랙을 여는 절차 |
 | `skills/control-session/TRACK_CLOSE.md` | 종류마다 닫는 조건 · 인수 검증 · 트랙 정리 절차 |
 | `skills/control-session/TRACK_BOARD.md` | 현황 칸과 작업 보드를 띄우고 읽는 방법 · 「내 차례」의 조건 · 현황 출력의 세부 |
-| `skills/control-session/DECISIONS.md` | 질문과 결정을 적는 방법 |
+| `skills/control-session/DECISIONS.md` | 질문 · 결정 · 이슈를 적는 방법 |
 | `skills/control-session/settings.mjs` | 설정 파일을 읽고 검사한다 |
 | `skills/control-session/settings.test.mjs` | 설정 테스트 |
 | `skills/control-session/paths.mjs` | 스크립트들이 함께 쓰는 경로 함수 |
@@ -250,7 +250,7 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 | `skills/control-session/track-state.test.mjs` | 종류 · 가닥 · 상태 테스트 |
 | `skills/control-session/my-turn.mjs` | 「내 차례」를 모은다. 결정 기록을 읽는 규칙도 여기에 있다 |
 | `skills/control-session/my-turn.test.mjs` | 「내 차례」 테스트 |
-| `skills/control-session/decide.mjs` | 결정 기록에 질문과 결정을 적고, 사본을 진행 파일에 옮긴다 |
+| `skills/control-session/decide.mjs` | 결정 기록에 질문 · 결정 · 이슈를 적고, 질문과 결정의 사본을 진행 파일에 옮긴다 |
 | `skills/control-session/decide.test.mjs` | 결정 기록 테스트 |
 | `skills/control-session/new-decisions.mjs` | 알림 훅. 다른 창이 적은 질문과 결정을 그 트랙의 창에 한 번 알린다 |
 | `skills/control-session/new-decisions.test.mjs` | 알림 훅 테스트 |
@@ -343,7 +343,6 @@ herdr 는 터미널 안에서 여러 Claude 세션을 작업공간 · 탭으로 
 
 - 관제 창이 이미 열린 작업 창에 새 일을 넘기지 못합니다.
 - 완료 · 막힘 · 질문을 관제 창이 먼저 알리지 못합니다. 작업 보드나 현황을 열어 봐야 합니다.
-- 결함과 위험을 이슈로 따로 적지 못합니다. 작업 보드의 이슈 칸에는 답을 기다리는 질문만 나옵니다.
 - 끝난 일의 이력을 모아 두고 새 일을 시작할 때 찾아 주지 못합니다.
 
 앞으로 만들 순서는 [docs/design-v3.md](docs/design-v3.md) 에, 지금 구조를 정한 까닭은 [docs/design-v2.md](docs/design-v2.md) 에 있습니다.

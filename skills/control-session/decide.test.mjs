@@ -8,10 +8,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { appendRecord, makeRecord, parseArgs, replaceFile, withZone, zoneLines } from './decide.mjs';
-import { parseDecisions } from './my-turn.mjs';
+import { parseDecisions, parseIssues } from './my-turn.mjs';
 import { localDay } from './track-state.mjs';
 
-// 기대값은 docs/design-v2.md 「2. 결정 기록」에서 쓴다. 파일은 임시 폴더의 임시 설정 옆에만 쓴다.
+// 기대값은 docs/design-v2.md 「2. 결정 기록」과 docs/design-v3.md 「2. 이슈 기록」에서 쓴다. 파일은 임시 폴더의 임시 설정 옆에만 쓴다.
 
 const SCRIPT = fileURLToPath(new URL('./decide.mjs', import.meta.url));
 
@@ -153,6 +153,7 @@ test('parseArgs: 인자가 맞지 않으면 거절하고 쓰는 법을 보인다
   for (const argv of [
     [], ['drop', 'cart', 'x'], ['toString', 'cart', 'x'],
     ['ask', 'cart'], ['ask', 'cart', '쿠폰을', '여러', '장?'], ['answer', 'cart', 'Q1'], ['add', 'cart', 'Q1', 'x'], ['export'], ['export', 'cart', 'x'],
+    ['issue', 'cart'], ['issue', 'cart', '쿠폰이', '빠진다'], ['review', 'cart', 'I1'], ['resolve', 'cart', 'D3'], ['issue', 'cart', 'x', '--to', '결제팀'], ['issue', 'cart', 'x', '--at', '2026-01-02 09:00'],
     ['add', 'cart', 'x', '--to', '결제팀'], ['ask', 'cart', 'x', '--replaces', 'D1'], ['add', 'cart', 'x', '--replace', 'D1'], ['add', 'cart', '--help'],
   ]) assert.throws(() => parseArgs(argv), /쓰는 법:/, argv.join(' '));
   assert.throws(() => parseArgs(['ask', 'cart', 'x', '--to']), /--to needs a value/);
@@ -204,6 +205,107 @@ test('실행: 본 기록 파일을 쓰지 못해도 적기는 성공하고 출�
   assert.deepEqual(results, [expected, expected, expected]);
 });
 
+// ---- 이슈 ----
+
+test('실행: 이슈를 적고, 검토를 두 번 적고, 해결한다. 번호는 질문과 결정과 따로 센다', () => {
+  const shop = cartShop();
+  const said = [
+    ['add', 'cart', '한 장만 쓴다'],
+    ['issue', 'cart', '쿠폰이 두 번 빠진다 — 결제를 다시\n  누르면 난다'],
+    ['issue', 'cart', '장바구니가 느리다'],
+    ['review', 'cart', 'I1', '주문 창이 다시 해 보는 중이다'],
+    ['review', 'cart', 'I1', '주문 창이 고치는 중이다'],
+    ['resolve', 'cart', 'I1', 'a1b2c3d 에서 고쳤다'],
+    ['issue', 'cart', '쿠폰이 두 번 빠진다 — 다시 났다'], // 해결한 것과 제목이 같아도 된다
+    ['add', 'cart', '쿠폰 칸은 장바구니에 둔다'],
+  ].map((args) => shop.run(...args));
+  assert.deepEqual(said.map((r) => r.rc), said.map(() => 0));
+  assert.deepEqual(said.map((r) => r.out), [
+    'D1: 한 장만 쓴다', 'I1: 쿠폰이 두 번 빠진다 — 결제를 다시 누르면 난다', 'I2: 장바구니가 느리다', 'I1 (검토): 주문 창이 다시 해 보는 중이다',
+    'I1 (검토): 주문 창이 고치는 중이다', 'I1 (해결): a1b2c3d 에서 고쳤다', 'I3: 쿠폰이 두 번 빠진다 — 다시 났다', 'D2: 쿠폰 칸은 장바구니에 둔다',
+  ].map((s) => `${s} → ${shop.file}\n`));
+  assert.deepEqual(linesOf(shop.file).slice(4), [
+    '- D1 · AT — 한 장만 쓴다',
+    '> I1 · AT — 쿠폰이 두 번 빠진다 — 결제를 다시 누르면 난다',
+    '> I2 · AT — 장바구니가 느리다',
+    '> I1 · AT · 검토 — 주문 창이 다시 해 보는 중이다',
+    '> I1 · AT · 검토 — 주문 창이 고치는 중이다',
+    '> I1 · AT · 해결 — a1b2c3d 에서 고쳤다',
+    '> I3 · AT — 쿠폰이 두 번 빠진다 — 다시 났다',
+    '- D2 · AT — 쿠폰 칸은 장바구니에 둔다',
+    '',
+  ]);
+  assert.deepEqual([...parseDecisions(readFileSync(shop.file, 'utf8')).keys()], ['D1', 'D2']);
+});
+
+test('실행: 이슈의 규칙에 맞지 않으면 거절하고, 파일을 바꾸지 않는다', () => {
+  const shop = cartShop();
+  refuses(shop, ['review', 'cart', 'I1', 'x'], /없는 번호다: I1/); // 파일이 없을 때도 같다
+  for (const args of [['issue', 'cart', '쿠폰이 두 번 빠진다'], ['issue', 'cart', '장바구니가 느리다'], ['resolve', 'cart', 'I2', 'D3 으로 정했다']]) assert.equal(shop.run(...args).rc, 0);
+  refuses(shop, ['issue', 'cart', '쿠폰이 두 번 빠진다 — 자세한 말이 달라도 같다'], /같은 제목의 열린 이슈가 이미 있다: I1/);
+  refuses(shop, ['review', 'cart', 'I9', 'x'], /없는 번호다: I9/);
+  refuses(shop, ['resolve', 'cart', 'D3', 'D3'], /없는 번호다: D3/);
+  refuses(shop, ['resolve', 'cart', 'I1', '고쳤다'], /근거가 없다\. 커밋 해시\(7자 이상\) · 결정 번호\(D3\) · MR 번호\(!74 나 #12\) · 옮긴 자리\(<트랙> I7\)/);
+  refuses(shop, ['review', 'cart', 'I2', 'x'], /이미 해결한 이슈다: I2/);
+  refuses(shop, ['resolve', 'cart', 'I2', 'D4'], /이미 해결한 이슈다: I2/);
+  refuses(shop, ['issue', 'cart', ' '], /본문: 비었다/);
+  refuses(shop, ['issue', 'crat', 'x'], /모르는 트랙이다: crat/);
+  assert.equal(shop.run('review', 'cart', 'I1', '주문 창이 보는 중이다').rc, 0);
+  refuses(shop, ['issue', 'cart', '쿠폰이 두 번 빠진다'], /같은 제목의 열린 이슈가 이미 있다: I1/); // 검토 중이어도 열린 것이다
+});
+
+test('제목은 40자까지다. 자세한 말은 세지 않고, 넘으면 글자 수를 알린다', async () => {
+  const file = path.join(tmp, 'title', 'cart.decisions.md');
+  const add = (text) => appendRecord(file, { command: 'issue', text });
+  assert.equal((await add(`${'가'.repeat(40)} — ${'나'.repeat(300)}`)).id, 'I1');
+  assert.equal((await add('🛒'.repeat(40))).id, 'I2'); // 글자로 센다
+  await assert.rejects(add(`${'다'.repeat(41)} — x`), /제목이 41자다\. 40자 안으로 줄인다/);
+});
+
+test('resolve 의 근거: 커밋 · 결정 번호 · MR 번호 · 옮긴 자리 가운데 하나가 있어야 한다', async () => {
+  const file = path.join(tmp, 'proof', 'cart.decisions.md');
+  const resolve = async (text) => {
+    const { id } = await appendRecord(file, { command: 'issue', text: `${text.slice(0, 30)} 이슈` });
+    return appendRecord(file, { command: 'resolve', issue: id, text });
+  };
+  for (const text of ['a1b2c3d', '커밋 0123456789abcdef0123456789abcdef01234567에서 고쳤다', 'D3 으로 안 하기로 했다', '!74 로 넣었다', '(#12)', 'plan-search I7 로 옮김']) {
+    assert.equal((await resolve(text)).step, '해결', text);
+  }
+  for (const text of ['고쳤다', 'a1b2c3 에서 고쳤다', 'xa1b2c3d', 'D 로 정했다', 'AD3', '74', '# 12', 'I7 로 옮김', 'Q3 의 답']) await assert.rejects(resolve(text), /근거가 없다/, text);
+});
+
+test('appendRecord: at 을 주면 그 시각으로 적는다. 꼴이 틀리면 거절하고 파일을 만들지 않는다', async () => {
+  const file = path.join(tmp, 'moved', 'cart.decisions.md');
+  for (const at of ['2026-01-02', '2026-13-02 09:00', '2026-01-02 09:00 ', '2026-01-02T09:00']) {
+    await assert.rejects(appendRecord(file, { command: 'issue', text: 'x', at }), /시각의 꼴이 아니다/, at);
+  }
+  assert.equal(existsSync(file), false);
+  await appendRecord(file, { ...parseArgs(['issue', 'cart', '쿠폰이 두 번 빠진다 — 옛 기록']), at: '2026-01-02 09:00' });
+  await appendRecord(file, { ...parseArgs(['resolve', 'cart', 'I1', 'a1b2c3d']), at: '2026-01-03 10:00' });
+  assert.deepEqual(readFileSync(file, 'utf8').split('\n').slice(4), ['> I1 · 2026-01-02 09:00 — 쿠폰이 두 번 빠진다 — 옛 기록', '> I1 · 2026-01-03 10:00 · 해결 — a1b2c3d', '']);
+});
+
+test('실행: export 는 이슈를 구역에 넣지 않고 열린 수만 마지막 줄에 적는다. 깨진 이슈 줄은 질문과 결정을 막지 않는다', () => {
+  const shop = cartShop();
+  const issues = ['> I1 · 2026-01-02 09:00 — 쿠폰이 두 번 빠진다', '> I2 · 2026-01-02 09:00 — 장바구니가 느리다', '> I3 · 2026-01-02 09:00 — 환불 규칙', '> I2 · 2026-01-02 10:00 · 검토 — 보는 중', '> I3 · 2026-01-02 10:00 · 해결 — D3', ''].join('\n');
+  write(shop.file, RECORD + issues);
+  const zone = () => readFileSync(shop.at('cart.progress.md'), 'utf8').split('\n').slice(2, -1);
+  assert.match(shop.run('export', 'cart').out, /\n결정 3 \(대체됨 1\) · 열린 질문 2 · 열린 이슈 2\n$/);
+  assert.deepEqual(zone(), ZONE);
+
+  write(shop.file, `${RECORD}> I1 깨진 줄\n`);
+  const broken = RECORD.split('\n').length;
+  const { out, rc } = shop.run('export', 'cart');
+  assert.ok(out.endsWith(`열린 질문 2 · 열린 이슈 못 읽음(${broken}번째 줄: 이슈 기록의 꼴이 아니다)\n`), out);
+  assert.equal(rc, 0);
+  assert.equal(shop.run('add', 'cart', '환불은 주문 화면에서 한다').rc, 0);
+  refuses(shop, ['issue', 'cart', 'x'], new RegExp(`cart\\.decisions\\.md: ${broken}번째 줄: 이슈 기록의 꼴이 아니다`));
+  write(shop.file, `${RECORD}- 손으로 적은 줄\n`);
+  refuses(shop, ['issue', 'cart', 'x'], /번째 줄: 결정 기록의 꼴이 아니다/);
+  write(shop.file, `${RECORD}> I1 · 2026-01-02 09:00 — 쓰다가 멈`);
+  refuses(shop, ['issue', 'cart', 'x'], /줄바꿈으로 끝나지 않는다/);
+});
+
 // ---- 트랙 이름 ----
 
 test('실행: 실제로 있는 트랙만 받는다 — 워크트리, 진행 파일, 결정 기록 가운데 하나', () => {
@@ -236,12 +338,12 @@ const [file, who, rounds] = process.argv.slice(1);
 const { appendRecord } = await import(${JSON.stringify(new URL('./decide.mjs', import.meta.url).href)});
 const ids = [];
 for (let i = 0; i < Number(rounds); i++) {
-  for (const command of ['ask', 'add']) ids.push([(await appendRecord(file, { command, text: who + '-' + i })).id, who + '-' + i]);
+  for (const command of ['ask', 'add', 'issue']) ids.push([(await appendRecord(file, { command, text: who + '-' + i })).id, who + '-' + i]);
 }
 console.log(JSON.stringify(ids));
 `;
 
-/** 자식 프로세스 count 개가 함께 ask 와 add 를 rounds 번씩 적는다 -> 저마다 알린 [번호, 본문] 들. */
+/** 자식 프로세스 count 개가 함께 ask · add · issue 를 rounds 번씩 적는다 -> 저마다 알린 [번호, 본문] 들. */
 const writeTogether = (file, count, rounds) => Promise.all(Array.from({ length: count }, (_, who) => new Promise((resolve, reject) => {
   const child = spawn(process.execPath, ['--input-type=module', '-e', WRITER, file, `w${who}`, String(rounds)], { windowsHide: true });
   let out = '';
@@ -257,10 +359,12 @@ test('프로세스 8개가 함께 적어도 번호가 겹치거나 빠지지 않
   const log = parseDecisions(readFileSync(file, 'utf8'));
   const oneTo80 = Array.from({ length: 80 }, (_, i) => i + 1);
   for (const kind of ['Q', 'D']) assert.deepEqual([...log.keys()].filter((id) => id[0] === kind), oneTo80.map((n) => kind + n));
-  assert.equal(readFileSync(file, 'utf8').split('\n').length, 4 + 160 + 1); // 머리 4줄, 기록, 끝의 줄바꿈
+  const issues = parseIssues(readFileSync(file, 'utf8'));
+  assert.deepEqual([...issues.keys()], oneTo80.map((n) => `I${n}`));
+  assert.equal(readFileSync(file, 'utf8').split('\n').length, 4 + 240 + 1); // 머리 4줄, 기록, 끝의 줄바꿈
   const told = outs.flat();
-  assert.equal(told.length, 160);
-  for (const [id, text] of told) assert.equal(log.get(id).text, text, id); // 알린 번호가 파일의 번호다
+  assert.equal(told.length, 240);
+  for (const [id, text] of told) assert.equal(log.get(id)?.text ?? issues.get(id).title, text, id); // 알린 번호가 파일의 번호다
   assert.deepEqual(readdirSync(path.dirname(file)), ['cart.decisions.md']);
 });
 
@@ -410,7 +514,7 @@ const ZONE = [
   '- Q4 · 2026-01-03 — 배포해도 되나? (사용자의 답을 기다림)',
   END,
 ];
-const COUNT = '결정 3 (대체됨 1) · 열린 질문 2';
+const COUNT = '결정 3 (대체됨 1) · 열린 질문 2 · 열린 이슈 0';
 const oldTime = new Date(2020, 0, 1);
 
 test('zoneLines: 결정 다음에 열린 질문. 기록이 없으면 「없음」, 답이면서 대체된 결정은 둘 다 적는다', () => {
@@ -460,7 +564,7 @@ test('실행: export 는 구역 밖의 바이트를 바꾸지 않고, 두 번째
   assert.equal(statSync(progress).mtimeMs, oldTime.getTime());
 
   shop.run('answer', 'cart', 'Q4', '한다'); // 구역만 다시 만든다
-  assert.equal(shop.run('export', 'cart').out, `바꿈: ${progress}\n결정 4 (대체됨 1) · 열린 질문 1\n`);
+  assert.equal(shop.run('export', 'cart').out, `바꿈: ${progress}\n결정 4 (대체됨 1) · 열린 질문 1 · 열린 이슈 0\n`);
   const text = readFileSync(progress, 'utf8');
   assert.ok(text.startsWith(`${before}\r\n${START}\r\n`));
   assert.ok(text.endsWith(`${END}\r\n${after}`));
@@ -468,7 +572,7 @@ test('실행: export 는 구역 밖의 바이트를 바꾸지 않고, 두 번째
 
 test('실행: 결정 기록이 없는 트랙의 export 는 「없음」', () => {
   const shop = cartShop();
-  assert.equal(shop.run('export', 'cart').out, `바꿈: ${shop.at('cart.progress.md')}\n결정 0 (대체됨 0) · 열린 질문 0\n`);
+  assert.equal(shop.run('export', 'cart').out, `바꿈: ${shop.at('cart.progress.md')}\n결정 0 (대체됨 0) · 열린 질문 0 · 열린 이슈 0\n`);
   assert.ok(readFileSync(shop.at('cart.progress.md'), 'utf8').includes(`${START}\n- 없음\n${END}`));
 });
 
@@ -491,7 +595,7 @@ test('실행: 닫은 트랙에는 첫 기록도 적지 않는다. 새 기록이 
   const shop = cartShop();
   const progress = write(shop.at('cart.progress.md'), `## 결정 기록\n\n${ZONE.join('\n')}\n`);
   const before = readFileSync(progress);
-  for (const args of [['add', 'cart', 'x'], ['ask', 'cart', 'x']]) {
+  for (const args of [['add', 'cart', 'x'], ['ask', 'cart', 'x'], ['issue', 'cart', 'x']]) {
     refuses(shop, args, /^ERROR: .*cart\.progress\.md: 결정 기록이 없는데 표시 구역에 기록이 있다\. 이미 닫은 트랙인지 확인한다/);
     assert.deepEqual(readFileSync(progress), before);
     assert.deepEqual(readdirSync(shop.tracks), ['cart.progress.md']); // 기록도 잠금도 없다

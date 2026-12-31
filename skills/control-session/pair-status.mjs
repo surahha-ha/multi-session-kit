@@ -311,11 +311,12 @@ export async function readProgress(dir) {
   }));
 }
 
-/** 폴더의 결정 기록들 -> [{ name, log }]. 읽지 못한 것은 { name, error } 다. */
+/** 폴더의 결정 기록들 -> [{ name, text, log }]. 읽지 못한 것은 { name, error } 다. */
 async function readDecisions(dir) {
   return Promise.all((await namesIn(dir, DECISIONS_END)).map(async (name) => {
     try {
-      return { name, log: parseDecisions(await readFile(path.join(dir, name + DECISIONS_END), 'utf8')) };
+      const text = await readFile(path.join(dir, name + DECISIONS_END), 'utf8');
+      return { name, text, log: parseDecisions(text) };
     } catch (error) {
       return { name, error };
     }
@@ -357,7 +358,7 @@ async function collectRepo(repo, trunks) {
  *   rows, counts: { <쪽>: 워크트리 수 }   읽지 못한 레포는 뺀다
  *   states: { <쪽>: 레포 상태 | null }, leftovers: { <쪽>: 남은 브랜치 이름 }
  *   solos: [{ name, file, counts, track, ... }]   워크트리가 없는 트랙. readProgress 의 항목에 track 을 더한 것이다
- *   decisions: [{ name, log | error }]   결정 기록
+ *   decisions: [{ name, text, log } | { name, error }]   결정 기록
  *   lost: 읽지 못한 레포가 있어, 모르는 트랙이 있을 수 있으면 true
  *   errors: [{ name, message }]
  * }

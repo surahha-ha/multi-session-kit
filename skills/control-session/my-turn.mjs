@@ -9,12 +9,18 @@ const AT = String.raw`(?<at>\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]) (?:[
 const QUESTION = new RegExp(String.raw`^- (?<id>Q[1-9]\d*) · ${AT}(?: · 상대 (?<to>[^—·]+))? — (?<text>\S.*)$`);
 const DECISION = new RegExp(String.raw`^- (?<id>D[1-9]\d*) · ${AT}(?: · (?<answers>Q\d+) 의 답)?(?: · (?<replaces>D\d+) 대체)? — (?<text>\S.*)$`);
 
-/** 기록에 붙는 말. 예: ['Q3 의 답', 'D2 대체']. */
-export const recordNotes = ({ to, answers, replaces }) => (
-  [to && `상대 ${to}`, answers && `${answers} 의 답`, replaces && `${replaces} 대체`].filter(Boolean));
+// 이슈만 인용(`>`)으로 적는다. 창마다 키트의 판이 다르고, 옛 판의 parseDecisions 는 `- I1` 에서 멈추지만 인용은 건너뛴다
+const ISSUE = new RegExp(String.raw`^> (?<id>I[1-9]\d*) · ${AT}(?: · (?<step>검토|해결))? — (?<text>\S.*)$`);
 
-/** 기록 -> 파일의 한 줄. 기록 = { id, at, text, to(질문의 상대), answers, replaces }. */
-export const recordLine = (record) => `- ${[record.id, record.at, ...recordNotes(record)].join(' · ')} — ${record.text}`;
+/** 기록에 적을 수 있는 시각(`YYYY-MM-DD HH:mm`)이면 true. */
+export const isRecordTime = (at) => new RegExp(`^${AT}$`).test(at);
+
+/** 기록에 붙는 말. 예: ['Q3 의 답', 'D2 대체']. */
+export const recordNotes = ({ to, answers, replaces, step }) => (
+  [to && `상대 ${to}`, answers && `${answers} 의 답`, replaces && `${replaces} 대체`, step].filter(Boolean));
+
+/** 기록 -> 파일의 한 줄. 기록 = { id, at, text, to(질문의 상대), answers, replaces, step(이슈의 검토 · 해결) }. */
+export const recordLine = (record) => `${record.id.startsWith('I') ? '>' : '-'} ${[record.id, record.at, ...recordNotes(record)].join(' · ')} — ${record.text}`;
 
 /**
  * log(Map: 번호 -> 기록)에 기록 하나를 더한다. 답한 질문에는 answeredBy, 대체된 결정에는 replacedBy 를 적는다.
@@ -67,6 +73,52 @@ export const openQuestions = (log) => [...log.values()].filter((r) => r.id.start
 
 /** 결정. 대체된 것도 든다. */
 export const decisionsOf = (log) => [...log.values()].filter((r) => r.id.startsWith('D'));
+
+// ---- 이슈 ----
+
+/** 이슈의 본문 -> { title: 첫 ` — ` 의 앞, detail: 그 뒤, 없으면 빈 글 }. */
+export function issueParts(text) {
+  const [title, ...rest] = text.split(' — ');
+  return { title, detail: rest.join(' — ') };
+}
+
+/**
+ * issues(Map: 번호 -> { id, at, title, detail, review, resolved })에 이슈 기록 하나를 더한다. review 와 resolved 는 { at, text } 나 null 이다.
+ * 맞지 않으면 까닭을 든 오류를 낸다. 읽을 때와 적을 때가 같은 규칙을 쓴다.
+ */
+export function addIssue(issues, { id, at, step, text }) {
+  const issue = issues.get(id);
+  if (!step) {
+    if (issue) throw new Error(`번호가 겹친다: ${id}`);
+    issues.set(id, { id, at, ...issueParts(text), review: null, resolved: null });
+    return;
+  }
+  if (!issue) throw new Error(`없는 번호다: ${id}`);
+  if (issue.resolved) throw new Error(`이미 해결한 이슈다: ${id}. 다시 났으면 issue 로 새로 적는다`);
+  issue[step === '검토' ? 'review' : 'resolved'] = { at, text };
+}
+
+/**
+ * 결정 기록 파일의 내용 -> 이슈의 Map. 적은 순서다. `> I<숫자>` 로 시작하는 줄만 본다. 꼴이 틀리면 줄 번호(err.line)가 든 오류를 낸다.
+ * parseDecisions 와 따로 읽는다. 이슈 줄이 깨져도 질문과 결정은 읽게 한다. 쓰다가 멈춘 파일은 parseDecisions 가 거른다.
+ */
+export function parseIssues(text) {
+  const issues = new Map();
+  text.split(/\r?\n/).forEach((line, i) => {
+    if (!/^> I\d/.test(line)) return;
+    try {
+      const found = ISSUE.exec(line);
+      if (!found) throw new Error('이슈 기록의 꼴이 아니다');
+      addIssue(issues, found.groups);
+    } catch (err) {
+      throw Object.assign(new Error(`${i + 1}번째 줄: ${err.message}`), { line: i + 1 });
+    }
+  });
+  return issues;
+}
+
+/** 해결하지 않은 이슈. 검토 중인 것도 든다. */
+export const openIssues = (issues) => [...issues.values()].filter((issue) => !issue.resolved);
 
 // ---- 요구 표 ----
 

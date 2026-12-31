@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addRecord, countOpenChecks, myTurn, openQuestions, parseDecisions, parseRequirements, recordLine, turnLines } from './my-turn.mjs';
+import { addRecord, countOpenChecks, myTurn, openIssues, openQuestions, parseDecisions, parseIssues, parseRequirements, recordLine, turnLines } from './my-turn.mjs';
 
-// 기대값은 docs/design-v2.md 「2. 결정 기록」 「5. 내 차례」 「6. 요구 대조」에서 쓴다.
+// 기대값은 docs/design-v2.md 「2. 결정 기록」 「5. 내 차례」 「6. 요구 대조」와 docs/design-v3.md 「2. 이슈 기록」에서 쓴다.
 
 const TODAY = '2026-01-10';
 
@@ -71,6 +71,63 @@ test('addRecord: 여러 번 대체됐으면 마지막의 유효한 번호를 알
   assert.throws(() => addRecord(log, { id: 'D5', answers: 'Q2', replaces: 'D2' }), /D2\. 지금 유효한 번호는 D4 다/);
   assert.equal(log.has('D5'), false);
   assert.deepEqual(openQuestions(log).map((q) => q.id), ['Q2']);
+});
+
+// ---- 이슈 ----
+
+const ISSUES = [
+  '> I1 · 2026-01-04 09:00 — 쿠폰이 두 번 빠진다 — 결제를 다시 누르면 난다 — 한 번만 봤다',
+  '> I2 · 2026-01-04 09:10 — 장바구니가 느리다',
+  '> I1 · 2026-01-04 10:00 · 검토 — 주문 창이 다시 해 보는 중이다',
+  '> I3 · 2026-01-04 10:10 — 환불 규칙을 정하지 않았다',
+  '> I1 · 2026-01-04 11:00 · 검토 — 주문 창이 고치는 중이다',
+  '> I2 · 2026-01-05 09:00 · 해결 — a1b2c3d — 색인을 넣었다',
+];
+
+test('parseIssues: 제목과 자세한 말을 가르고, 마지막 검토와 해결을 읽는다. CRLF 여도 같다', () => {
+  for (const eol of ['\n', '\r\n']) {
+    const issues = parseIssues(record([...LINES, ...ISSUES], eol));
+    assert.deepEqual([...issues.values()], [
+      { id: 'I1', at: '2026-01-04 09:00', title: '쿠폰이 두 번 빠진다', detail: '결제를 다시 누르면 난다 — 한 번만 봤다', review: { at: '2026-01-04 11:00', text: '주문 창이 고치는 중이다' }, resolved: null },
+      { id: 'I2', at: '2026-01-04 09:10', title: '장바구니가 느리다', detail: '', review: null, resolved: { at: '2026-01-05 09:00', text: 'a1b2c3d — 색인을 넣었다' } },
+      { id: 'I3', at: '2026-01-04 10:10', title: '환불 규칙을 정하지 않았다', detail: '', review: null, resolved: null },
+    ]);
+    assert.deepEqual(openIssues(issues).map((issue) => issue.id), ['I1', 'I3']);
+  }
+  assert.equal(parseIssues(record(LINES)).size, 0); // 머리의 인용 줄은 이슈가 아니다
+});
+
+test('이슈 줄이 있어도, 깨졌어도 parseDecisions 의 결과는 같다', () => {
+  const without = parseDecisions(record(LINES));
+  assert.deepEqual(parseDecisions(record([...LINES, ...ISSUES])), without);
+  assert.deepEqual(parseDecisions(record([...LINES, '> I1 깨진 줄'])), without);
+});
+
+test('recordLine: 이슈는 인용으로 적고, 읽은 것과 같은 줄이 된다', () => {
+  assert.equal(recordLine({ id: 'I2', at: '2026-01-04 09:10', text: '장바구니가 느리다' }), ISSUES[1]);
+  assert.equal(recordLine({ id: 'I1', at: '2026-01-04 10:00', step: '검토', text: '주문 창이 다시 해 보는 중이다' }), ISSUES[2]);
+  assert.equal(recordLine({ id: 'I2', at: '2026-01-05 09:00', step: '해결', text: 'a1b2c3d — 색인을 넣었다' }), ISSUES[5]);
+});
+
+test('parseIssues: `> I<숫자>` 로 시작하는데 읽지 못하는 줄이 있으면 줄 번호와 까닭을 든 오류', () => {
+  const cases = [
+    ['가운뎃점이 없다', '> I9 2026-01-04 09:00 — x', /이슈 기록의 꼴이 아니다/],
+    ['본문이 없다', '> I9 · 2026-01-04 09:00 — ', /꼴이 아니다/],
+    ['시각이 없다', '> I9 · 2026-01-04 — x', /꼴이 아니다/],
+    ['모르는 단계다', '> I1 · 2026-01-04 09:00 · 보류 — x', /꼴이 아니다/],
+    ['번호가 겹친다', '> I1 · 2026-01-04 09:00 — x', /번호가 겹친다: I1/],
+    ['없는 이슈의 검토다', '> I9 · 2026-01-04 09:00 · 검토 — x', /없는 번호다: I9/],
+    ['해결한 이슈를 다시 해결한다', '> I2 · 2026-01-06 09:00 · 해결 — D3', /이미 해결한 이슈다: I2/],
+    ['해결한 이슈를 다시 검토한다', '> I2 · 2026-01-06 09:00 · 검토 — x', /이미 해결한 이슈다: I2/],
+  ];
+  for (const [name, line, why] of cases) {
+    assert.throws(() => parseIssues(record([...ISSUES, line, '> I10 · 2026-01-07 09:00 — 뒤의 줄'])), (err) => {
+      assert.equal(err.line, 11, name); // 머리 4줄 + 이슈 6줄 다음
+      assert.match(err.message, /^11번째 줄: /, name);
+      assert.match(err.message, why, name);
+      return true;
+    });
+  }
 });
 
 // ---- 요구 표 ----

@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-// 트랙의 결정 기록(tracks/<트랙>.decisions.md)에 질문과 결정을 덧붙이고, 진행 파일의 표시 구역에 옮긴다.
+// 트랙의 결정 기록(tracks/<트랙>.decisions.md)에 질문 · 결정 · 이슈를 덧붙이고, 질문과 결정을 진행 파일의 표시 구역에 옮긴다.
 // 여러 창이 함께 적는다. 잠금 파일을 만든 프로세스만 번호를 정하고 적는다. 적은 줄은 고치지 않는다.
 // 기록의 꼴과 규칙은 my-turn.mjs 에 있다. 쓰는 법은 아래 USAGE 다.
 import { appendFile, mkdir, open, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { addRecord, decisionsOf, openQuestions, parseDecisions, recordLine, recordNotes } from './my-turn.mjs';
+import {
+  addIssue, addRecord, decisionsOf, isRecordTime, issueParts, openIssues, openQuestions, parseDecisions, parseIssues, recordLine, recordNotes,
+} from './my-turn.mjs';
 import { markSeen } from './new-decisions.mjs';
 import { DECISIONS_END, namesIn, pairWorktrees, parseWorktreePorcelain, PROGRESS_END, readPlans, readProgress } from './pair-status.mjs';
 import { isDirectRun, isInside } from './paths.mjs';
@@ -12,12 +14,16 @@ import { loadWorkspace, repoPaths, takeArg, takeWorkspaceArg, tracksDir } from '
 import { git, hideCode, localMinute, rowProgress, rowTrack, writtenNames } from './track-state.mjs';
 
 const USAGE = `쓰는 법:
-  decide.mjs ask    <트랙> "<질문>" [--to "<상대>"]
-  decide.mjs answer <트랙> Q3 "<답>" [--replaces D2]
-  decide.mjs add    <트랙> "<결정>" [--replaces D2]
-  decide.mjs export <트랙>
+  decide.mjs ask     <트랙> "<질문>" [--to "<상대>"]
+  decide.mjs answer  <트랙> Q3 "<답>" [--replaces D2]
+  decide.mjs add     <트랙> "<결정>" [--replaces D2]
+  decide.mjs issue   <트랙> "<제목> — <자세한 말>"
+  decide.mjs review  <트랙> I4 "<누가 무엇을 하는 중인지>"
+  decide.mjs resolve <트랙> I4 "<근거>"
+  decide.mjs export  <트랙>
   공통: [--workspace <이름>]`;
 
+const TITLE_MAX = 40;
 const LOCK_WAIT_MS = 10 * 1000;
 const REPLACE_WAIT_MS = 2 * 1000; // 잠근 채로 기다린다. LOCK_WAIT_MS 보다 짧아야 다른 창이 실패하지 않는다
 
@@ -28,6 +34,9 @@ const COMMANDS = {
   ask: [['track', 'text'], '--to'],
   answer: [['track', 'answers', 'text'], '--replaces'],
   add: [['track', 'text'], '--replaces'],
+  issue: [['track', 'text'], null],
+  review: [['track', 'issue', 'text'], null],
+  resolve: [['track', 'issue', 'text'], null],
   export: [['track'], null],
 };
 
@@ -46,7 +55,7 @@ function cleanText(value, what) {
 }
 
 /**
- * CLI 인자(`--workspace` 를 뗀 것) -> { command, track, text, to, answers, replaces }.
+ * CLI 인자(`--workspace` 를 뗀 것) -> { command, track, text, to, answers, replaces, issue }.
  * 셸 따옴표가 깨지면 인자 수가 달라진다. 수가 맞지 않으면 거절하고, 남는 인자를 본문에 잇지 않는다.
  */
 export function parseArgs(argv) {
@@ -69,6 +78,9 @@ export function parseArgs(argv) {
 
 // ---- 기록 만들기 ----
 
+/** 그 종류(Q · D · I)의 다음 번호. 가장 큰 번호 + 1 이다. */
+const nextId = (log, kind) => `${kind}${Math.max(0, ...[...log.keys()].filter((id) => id.startsWith(kind)).map((id) => Number(id.slice(1)))) + 1}`;
+
 /** log 에 더할 기록. 같은 본문의 열린 질문이나 유효한 결정이 이미 있으면 거절한다. */
 export function makeRecord(log, { command, text, to, answers, replaces }, at) {
   const kind = command === 'ask' ? 'Q' : 'D';
@@ -78,9 +90,30 @@ export function makeRecord(log, { command, text, to, answers, replaces }, at) {
     answer: () => [],
   }[command]().find((r) => r.text === text);
   if (same) throw new Error(`같은 본문이 이미 있다: ${same.id}`);
-  const last = Math.max(0, ...[...log.keys()].filter((id) => id.startsWith(kind)).map((id) => Number(id.slice(1))));
-  return { id: `${kind}${last + 1}`, at, text, to, answers, replaces };
+  return { id: nextId(log, kind), at, text, to, answers, replaces };
 }
+
+// 해결의 근거: 커밋 해시 · 결정 번호 · MR 번호 · 옮긴 자리. 실제로 있는지는 보지 않는다
+const PROOF = /\b[0-9a-f]{7,}\b|\bD[1-9]\d*\b|[!#][1-9]\d*\b|[\w-]+ I[1-9]\d*\b/;
+
+/** issues 에 더할 이슈 기록. 제목이 길거나, 같은 제목의 열린 이슈가 있거나, 해결의 근거가 없으면 거절한다. */
+function makeIssue(issues, { command, text, issue }, at) {
+  if (command === 'review') return { id: issue, at, step: '검토', text };
+  if (command === 'resolve') {
+    if (!PROOF.test(text)) throw new Error('근거가 없다. 커밋 해시(7자 이상) · 결정 번호(D3) · MR 번호(!74 나 #12) · 옮긴 자리(<트랙> I7) 가운데 하나를 적는다');
+    return { id: issue, at, step: '해결', text };
+  }
+  const { title } = issueParts(text);
+  const { length } = [...title];
+  if (length > TITLE_MAX) throw new Error(`제목이 ${length}자다. ${TITLE_MAX}자 안으로 줄인다. 첫 \` — \` 의 앞이 제목이다`);
+  const same = openIssues(issues).find((other) => other.title === title);
+  if (same) throw new Error(`같은 제목의 열린 이슈가 이미 있다: ${same.id}`);
+  return { id: nextId(issues, 'I'), at, text };
+}
+
+// 갈래마다 읽고 만들고 더하는 함수. 이슈를 적을 때도, 질문과 결정의 줄이 깨졌으면 이어 붙이지 않는다
+const RECORDS = { parse: parseDecisions, make: makeRecord, add: addRecord };
+const ISSUES = { parse: (text) => { parseDecisions(text); return parseIssues(text); }, make: makeIssue, add: addIssue };
 
 /** 성공한 뒤의 한 줄. 예: `D3 (Q3 의 답, D2 대체): <본문> → <파일>`. 셸이 본문을 바꿨으면 여기서 알아본다. */
 function doneLine(record, file) {
@@ -201,24 +234,29 @@ async function withLock(file, act, waitMs) {
   }
 }
 
-/** 결정 기록 -> Map, 파일이 없으면 null. */
-async function readLog(file) {
+/** 결정 기록을 parse 로 읽은 것, 파일이 없으면 null. */
+async function readLog(file, parse) {
   const bytes = await readIf(file);
   try {
-    return bytes && parseDecisions(bytes.toString('utf8'));
+    return bytes && parse(bytes.toString('utf8'));
   } catch (err) {
     throw new Error(`${file}: ${err.message}`);
   }
 }
 
-/** 결정 기록에 한 줄을 덧붙인다 -> 적은 기록. 잠근 뒤에 파일을 읽고 번호를 정한다. checkFirst: 파일이 없을 때 먼저 부른다. 거절하려면 오류를 낸다. */
+/**
+ * 결정 기록에 한 줄을 덧붙인다 -> 적은 기록. 잠근 뒤에 파일을 읽고 번호를 정한다. checkFirst: 파일이 없을 때 먼저 부른다. 거절하려면 오류를 낸다.
+ * args: parseArgs 의 것. 지난 일을 그때의 시각으로 적으려면 at(`YYYY-MM-DD HH:mm`)을 더한다.
+ */
 export async function appendRecord(file, args, waitMs = LOCK_WAIT_MS, checkFirst = async () => {}) {
+  if (args.at && !isRecordTime(args.at)) throw new Error(`시각의 꼴이 아니다: ${args.at}. YYYY-MM-DD HH:mm 으로 적는다`);
+  const { parse, make, add } = ['issue', 'review', 'resolve'].includes(args.command) ? ISSUES : RECORDS;
   return withLock(file, async () => {
-    const found = await readLog(file);
+    const found = await readLog(file, parse);
     if (!found) await checkFirst();
     const log = found ?? new Map();
-    const record = makeRecord(log, args, localMinute(new Date()));
-    addRecord(log, record);
+    const record = make(log, args, args.at ?? localMinute(new Date()));
+    add(log, record);
     const line = `${recordLine(record)}\n`;
     if (found) await appendFile(file, line);
     else {
@@ -319,11 +357,20 @@ function refuseClosed(plans, file) {
   if (last) throw new Error(`${last.file}: 결정 기록이 없는데 표시 구역에 기록이 있다. 이미 닫은 트랙인지 확인한다(없는 파일: ${file})`);
 }
 
+/** 결정 기록의 내용 -> 열린 이슈의 수. 읽지 못하면 그 까닭이다. 이슈 줄이 깨졌다고 export 를 막지 않는다. */
+function countIssues(text) {
+  try {
+    return openIssues(parseIssues(text)).length;
+  } catch (err) {
+    return `못 읽음(${err.message})`;
+  }
+}
+
 /** 진행 파일과, 기획 트랙이면 기획 문서의 표시 구역을 다시 만든다 -> 출력할 줄들. 모두 확인한 뒤에 쓴다. */
 async function exportRecords(place, file, failed) {
   if (failed.length > 0) throw new Error(`읽지 못한 레포가 있어 진행 파일이 하나인지 모른다: ${failed.join(' / ')}`);
-  const found = await readLog(file);
-  const log = found ?? new Map();
+  const found = await readLog(file, (text) => ({ log: parseDecisions(text), issues: countIssues(text) }));
+  const { log, issues } = found ?? { log: new Map(), issues: 0 };
   const { plans, error } = await planDocs(place, zoneLines(log));
   if (error) throw error;
   if (!found) refuseClosed(plans, file);
@@ -333,7 +380,7 @@ async function exportRecords(place, file, failed) {
     out.push(`${after === before ? '그대로' : '바꿈'}: ${target}`);
   }
   const decisions = decisionsOf(log);
-  return [...out, `결정 ${decisions.length} (대체됨 ${decisions.filter((d) => d.replacedBy).length}) · 열린 질문 ${openQuestions(log).length}`];
+  return [...out, `결정 ${decisions.length} (대체됨 ${decisions.filter((d) => d.replacedBy).length}) · 열린 질문 ${openQuestions(log).length} · 열린 이슈 ${issues}`];
 }
 
 /** 이 세션이 적은 기록을 본 것으로 적는다. 알림 훅이 되돌려 보이지 않게 한다. 실패해도 자기 기록이 한 번 보일 뿐이라 넘어간다. */

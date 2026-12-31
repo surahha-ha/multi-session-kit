@@ -18,7 +18,7 @@ const APPROVAL_FILLS = ['승인합니다. 진행해 주세요', '아직 하지 �
 
 const TURN_KEEP = 8;
 const NOW_KEEP = 3;
-const TODO_KEEP = 3;
+const GROUP_KEEP = 3;
 const CARD_KEEP = 16;
 const FLOW_KEEP = 4;
 const GOAL_MAX = 120; // 이보다 긴 목표는 세 줄만 보이고, 누르면 다 보인다
@@ -492,10 +492,10 @@ function card({ key, trackId, label, title, note, detail, meta, tone }) {
     : `<div ${attrs}>${head}</div>`;
 }
 
-/** 칸 하나. grouped 이면 트랙별로 묶어 keep 장씩 보인다. 한 트랙의 카드가 칸을 다 차지하지 않게 한다. */
+/** 칸 하나. grouped 이면 트랙별로 묶어 GROUP_KEEP 장씩 보인다. 한 트랙의 카드가 칸을 다 차지하지 않게 한다. */
 function column({ id, name, hint, cards, empty = '없습니다', keep = CARD_KEEP, grouped = false }) {
   const body = grouped
-    ? [...Map.groupBy(cards, (c) => c.trackId)].map(([trackId, group]) => `<div class="grp" data-track="${esc(trackId)}"><h4>${esc(group[0].label)} <span class="sum">${group.length}</span></h4>${fold(group.map(card), keep, `${id}/${trackId}`)}</div>`).join('')
+    ? `<div class="grps">${[...Map.groupBy(cards, (c) => c.trackId)].map(([trackId, group]) => `<div class="grp" data-track="${esc(trackId)}"><h4>${esc(group[0].label)} <span class="sum">${group.length}</span></h4>${fold(group.map(card), GROUP_KEEP, `${id}/${trackId}`)}</div>`).join('')}</div>`
     : fold(cards.map(card), keep, id);
   return `<section class="col" data-list aria-labelledby="${id}"><h3 id="${id}">${esc(name)} <span class="n">${cards.length}</span></h3><p class="hint">${esc(hint)}</p>${body}<p class="empty"${cards.length > 0 ? ' hidden' : ''}>${esc(empty)}</p></section>`;
 }
@@ -715,28 +715,32 @@ function taskSection(tracks, { now, unread }) {
   const pick = (status, more) => tracks.flatMap((track) => track.tasks.filter((t) => t.status === status).map((task) => toCard(status, more)({ track, task })));
   const finished = doneToday(tracks, now).map(toCard('done', (task, at) => ({ meta: `${task.id} · ${clockText(at, now)}` })));
   return `<h2>할 일</h2><p class="hint">「자세히」가 있는 카드를 누르면 내용이 나옵니다.</p>
-<div class="board k4">
-${column({ id: 'todo', name: '앞으로 할 일', hint: '아직 시작하지 않은 일', cards: pick('waiting'), empty, keep: TODO_KEEP, grouped: true })}
-${column({ id: 'doing', name: '진행 중', hint: '지금 하는 일', cards: pick('doing'), empty })}
-${column({ id: 'blocked', name: '막힘', hint: '답이나 조건을 기다리는 일', cards: pick('blocked', (task) => ({ note: task.reason })), empty })}
+<div class="board">
+${column({ id: 'doing', name: '진행 중', hint: '지금 하는 일', cards: pick('doing'), empty, grouped: true })}
+${column({ id: 'blocked', name: '막힘', hint: '답이나 조건을 기다리는 일', cards: pick('blocked', (task) => ({ note: task.reason })), empty, keep: Infinity })}
 ${column({ id: 'done', name: '오늘 끝낸 일', hint: `${now.getMonth() + 1}월 ${now.getDate()}일에 끝난 일. 끝난 때를 모르면 넣지 않습니다`, cards: finished, empty: emptyText('오늘 끝낸 일이 아직 없습니다', unread.records) })}
-</div>`;
+</div>
+${column({ id: 'todo', name: '앞으로 할 일', hint: '아직 시작하지 않은 일', cards: pick('waiting'), empty, grouped: true })}`;
 }
 
 function issueSection(issues, { nameOf, now, unread }) {
   const empty = emptyText('없습니다', unread.records);
-  const pick = (status, tone) => issues
+  const pick = (status, tone, when = sinceText) => issues
     .filter((x) => x.status === status)
     .sort((a, b) => (a.since ?? '9999').localeCompare(b.since ?? '9999'))
     .map((x) => ({
       key: `issue:${x.trackId}/${x.id}`, trackId: x.trackId, label: nameOf(x.trackId), title: x.title, detail: x.detail, tone,
-      note: x.to ? `${x.to}의 답을 기다립니다` : null, meta: [x.id, sinceText(x.since, now)].filter(Boolean).join(' · '),
+      note: x.to ? `${x.to}의 답을 기다립니다` : x.note, meta: [x.id, when(x.since, now)].filter(Boolean).join(' · '),
     }));
-  return `<h2>이슈</h2><p class="hint">오래 기다린 것이 위에 있습니다. 미해결 · 검토 중 · 해결은 아직 기록하지 않습니다.</p>
-<div class="board k2">
-${column({ id: 'approval', name: '승인 대기', hint: '내 답을 기다리는 질문', cards: pick('approval', 'approval'), empty })}
-${column({ id: 'other', name: '다른 팀 답 대기', hint: '상대의 답을 기다리는 질문', cards: pick('waiting_other', 'other'), empty })}
-</div>`;
+  const resolved = pick('resolved', 'done', (since) => clockText(new Date(since), now)).reverse();
+  return `<h2>이슈</h2><p class="hint">오래된 것이 위에 있습니다. 「자세히」가 있는 카드를 누르면 내용이 나옵니다.</p>
+<div class="board">
+${column({ id: 'review', name: '검토 중', hint: '조사하거나 고치는 중인 이슈', cards: pick('review', 'doing'), empty })}
+${column({ id: 'approval', name: '승인 대기', hint: '내 답을 기다리는 질문', cards: pick('approval', 'approval'), empty, keep: Infinity })}
+${column({ id: 'other', name: '다른 팀 답 대기', hint: '상대의 답을 기다리는 질문', cards: pick('waiting_other', 'other'), empty, grouped: true })}
+${column({ id: 'resolved', name: '해결', hint: '최근 7일에 해결한 이슈. 늦게 해결한 것이 위입니다', cards: resolved, empty })}
+</div>
+${column({ id: 'open', name: '미해결', hint: '아직 손대지 않은 결함 · 위험 · 정하지 않은 일', cards: pick('open', 'open'), empty, grouped: true })}`;
 }
 
 const stepName = (i) => ['지금 할 수 있음', '그다음'][i] ?? `${i + 1}번째`;
@@ -799,7 +803,7 @@ tbody th{width:27%;font-weight:400}tbody small{display:block}.now{width:26%}.now
 .when{white-space:nowrap;font-size:13px;color:var(--ink2)}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;background:var(--base)}.dot.busy{background:var(--blue)}.dot.waiting{background:var(--warn)}.dot.none{background:none;border:2px solid var(--base)}
 .loose-hint{margin:16px 0 0}.loose{margin:12px 0 0;padding:0;list-style:none;font-size:14px;display:flex;flex-wrap:wrap;gap:4px 24px}
-.board{display:grid;gap:16px;margin-top:12px;align-items:start}.k4{grid-template-columns:repeat(4,minmax(0,1fr))}.k2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.board{display:grid;gap:16px;margin:12px 0 16px;align-items:start;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr))}
 .col{background:var(--sf);border:1px solid var(--line);border-radius:8px;padding:12px}
 .n,.sum{display:inline-block;min-width:24px;padding:0 8px;border-radius:12px;background:var(--tag);font-size:13px;text-align:center}
 .card{display:block;border:1px solid var(--line);border-left:4px solid var(--base);border-radius:6px;padding:8px 12px;margin-top:8px;background:var(--sf)}
@@ -809,7 +813,7 @@ tbody th{width:27%;font-weight:400}tbody small{display:block}.now{width:26%}.now
 .tag{display:inline-block;background:var(--tag);color:var(--ink);border-radius:4px;padding:0 6px;font-size:12px}.tag.warn{background:none;border:1px solid var(--warn)}.tag.crit{background:none;border:1px solid var(--crit)}
 summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}
 .card>summary .m::after{content:"자세히";margin-left:auto;text-decoration:underline}.card[open]>summary .m::after{content:"접기"}
-.grp{margin-top:16px}.grp h4{font-size:13px;margin:0;color:var(--ink2)}.grp .card .tag{display:none}
+.grps{columns:260px;column-gap:16px}.grp{margin-bottom:16px}.card,.grp:not(:has(.more[open])){break-inside:avoid}.grp h4{font-size:13px;margin:0;color:var(--ink2);break-after:avoid}.grp .card .tag{display:none}
 .more{margin-top:8px}.more>summary::after{content:"더 보기"}.more[open]>summary::after{content:"접기"}.more>summary{padding:6px 12px;border:1px dashed var(--base);border-radius:6px;font-size:14px;text-align:center}
 .flow{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:12px}.flow>li{background:var(--sf);border:1px solid var(--line);border-radius:8px;padding:16px;min-width:0}
 .chain{list-style:none;margin:8px 0 0;padding:0 0 4px;display:flex;gap:32px;overflow-x:auto}
@@ -830,8 +834,8 @@ summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:n
 .pads:not(:has(.pad:not([hidden]))){display:none}.pads td{border-top:0;padding-top:0}.pads .pad{position:sticky;left:16px;max-width:min(720px,calc(100vw - 80px))}
 .loose li{min-width:0}.loose li:has(.pad:not([hidden])){flex-basis:100%}.loose .pad{margin-top:8px}.loose li .dot{margin-left:4px;margin-right:4px}
 [hidden]{display:none!important}
-@media (max-width:1100px){table{min-width:740px}th,td{padding:12px 8px}.gh div{left:8px}.win,.bar{width:130px}.step{width:100px}.when{white-space:normal}.k4{grid-template-columns:repeat(2,minmax(0,1fr))}.mine li{grid-template-columns:minmax(0,1fr)}.mine li>.acts,.mine li>.pad{grid-column:1}.mine li:has(>.acts)>:first-child{grid-row:auto}.where span{display:inline;margin-right:12px}}
-@media (max-width:640px){.ways{grid-template-columns:1fr}.k4,.k2{grid-template-columns:1fr}main{padding:16px}}
+@media (max-width:1100px){table{min-width:740px}th,td{padding:12px 8px}.gh div{left:8px}.win,.bar{width:130px}.step{width:100px}.when{white-space:normal}.mine li{grid-template-columns:minmax(0,1fr)}.mine li>.acts,.mine li>.pad{grid-column:1}.mine li:has(>.acts)>:first-child{grid-row:auto}.where span{display:inline;margin-right:12px}}
+@media (max-width:640px){.ways{grid-template-columns:1fr}main{padding:16px}}
 `;
 
 /**

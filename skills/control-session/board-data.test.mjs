@@ -21,6 +21,10 @@ test('shortTitle: 첫 `: ` · ` — ` · 문장 끝의 앞에서 자르고, 백�
     '할인 규칙(예: 3개 이상. 한 번만)을 옮긴다. 끝': '할인 규칙(예: 3개 이상. 한 번만)을 옮긴다',
     'V0: 빈 장바구니로 결제를 누른다: 막힌다': 'V0: 빈 장바구니로 결제를 누른다',
     '(승인 필요) 배포한다 — 밤에만': '배포한다',
+    '질문 1번: 쿠폰을 몇 장까지 쓰나. 지금은 한 장이다': '질문 1번: 쿠폰을 몇 장까지 쓰나', // 번호만으로는 무엇인지 모른다
+    '질문 13번(다시 물음): 주문을 취소하면 쿠폰을 돌려주나': '질문 13번(다시 물음): 주문을 취소하면 쿠폰을 돌려주나',
+    '1번(다시 물음): 장바구니를 비우나 — 결제 뒤에': '1번(다시 물음): 장바구니를 비우나',
+    '쿠폰 2번 쓰기: 막는다': '쿠폰 2번 쓰기',
     '환불 칸을 없앤다(D16 · D22)': '환불 칸을 없앤다',
     '배송 칸(W-1~W-10)을 옮긴다': '배송 칸을 옮긴다',
     '[주문 문서](docs/order.md)를 고친다': '주문 문서를 고친다',
@@ -442,6 +446,42 @@ test('collectBoard: 결정 기록이 깨지면 내 차례가 없다고 하지 �
   const data = await collect();
   assert.deepEqual([data.turns, data.unread], [[], { windows: false, records: true }]);
   assert.doesNotMatch(renderBoard(data), /답하실 일이 없습니다/);
+}));
+
+test('collectBoard: 이슈를 미해결 · 검토 중 · 해결로 나눈다. 해결한 것은 7일까지만 넣는다', () => inShop(async ({ tracks, collect }) => {
+  const minutesAgo = (n) => localMinute(new Date(NOW - n * 60_000));
+  const week = 7 * 24 * 60;
+  writeFileSync(path.join(tracks, 'coupon.decisions.md'), [
+    '- Q1 · 2026-01-09 10:00 — 쿠폰을 몇 장까지 쓰나?',
+    '> I1 · 2025-11-01 09:00 — 쿠폰이 두 번 빠진다 — 결제를 다시 누르면 난다',
+    ...[2, 3, 4].map((n) => `> I${n} · 2025-11-01 09:00 — 옛 이슈 ${n}`),
+    '> I2 · 2026-01-02 09:00 · 검토 — 주문 창이 다시 해 보는 중이다',
+    '> I2 · 2026-01-03 09:00 · 검토 — 주문 창이 고치는 중이다',
+    `> I3 · ${minutesAgo(week)} · 해결 — a1b2c3d`,
+    `> I4 · ${minutesAgo(week + 1)} · 해결 — a1b2c3d`,
+    '',
+  ].join('\n'));
+  const { issues, turns, notices, unread } = await collect();
+  assert.deepEqual(issues.map((x) => x.id), ['Q1', 'I1', 'I2', 'I3']);
+  assert.deepEqual(issues.slice(1), [
+    { trackId: 'coupon', id: 'I1', title: '쿠폰이 두 번 빠진다', detail: '결제를 다시 누르면 난다', status: 'open', since: '2025-11-01 09:00', note: null },
+    { trackId: 'coupon', id: 'I2', title: '옛 이슈 2', detail: '', status: 'review', since: '2026-01-03 09:00', note: '주문 창이 고치는 중이다' },
+    { trackId: 'coupon', id: 'I3', title: '옛 이슈 3', detail: '', status: 'resolved', since: minutesAgo(week), note: 'a1b2c3d' },
+  ]);
+  assert.deepEqual([turns.map((t) => t.what), notices, unread.records], [['질문 Q1'], [], false]); // 이슈는 「내 차례」가 아니다
+}));
+
+test('collectBoard: 이슈 줄이 깨져도 그 트랙의 질문과 다른 트랙의 이슈는 보이고, 못 읽었다고 알린다', () => inShop(async ({ tracks, collect }) => {
+  writeFileSync(path.join(tracks, 'coupon.decisions.md'), '- Q1 · 2026-01-09 10:00 — 쿠폰을 몇 장까지 쓰나?\n> I1 · 2026-01-09 11:00 — 쿠폰이 두 번 빠진다\n> I2 깨진 줄\n');
+  writeFileSync(path.join(tracks, 'price.decisions.md'), '> I1 · 2026-01-09 11:00 — 값이 틀린다\n');
+  const data = await collect();
+  assert.deepEqual(data.turns.map((t) => t.what), ['질문 Q1']);
+  assert.deepEqual(data.issues.map((x) => [x.trackId, x.id]), [['coupon', 'Q1'], ['price', 'I1']]);
+  assert.deepEqual(data.notices, ['읽지 못했습니다. 이슈 기록 coupon: 3번째 줄: 이슈 기록의 꼴이 아니다']);
+  assert.equal(data.unread.records, true);
+  const html = renderBoard(data);
+  assert.match(html, /<ul class="notice"><li>읽지 못했습니다\. 이슈 기록 coupon: 3번째 줄/);
+  assert.doesNotMatch(html.slice(html.indexOf('<h2>이슈</h2>')), />없습니다</);
 }));
 
 test('collectBoard: rebase 하는 중인 트랙은 그 브랜치의 진행 파일로 센다. 끝난 때와 할 일을 잃지 않는다', () => inShop(async ({ web, coupon, writePlan, commit, collect, state }) => {

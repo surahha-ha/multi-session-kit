@@ -102,6 +102,20 @@ test('자기가 적은 질문 · 답 · 결정은 자기에게 안 보이고 다
   assert.deepEqual(shop.seen('a'), [['cart', 'start'], ['cart', 'own', 'Q1'], ['cart', 'own', 'D1'], ['cart', 'own', 'D2']]);
 });
 
+test('이슈는 알리지 않는다. 이슈 줄이 깨졌어도 새 결정은 알린다', () => {
+  const shop = makeShop();
+  assert.deepEqual(shop.shown('a'), []);
+  shop.decide('b', 'issue', 'cart', '쿠폰이 두 번 빠진다 — 결제를 다시 누르면 난다');
+  shop.decide('b', 'review', 'cart', 'I1', '주문 창이 보는 중이다');
+  shop.decide('b', 'resolve', 'cart', 'I1', 'a1b2c3d');
+  assert.deepEqual(shop.prompt('a'), { out: '', rc: 0, err: '' });
+  shop.record('> I2 깨진 줄');
+  shop.decide('b', 'add', 'cart', '쿠폰 칸은 장바구니에 둔다');
+  const { out, rc, err } = shop.prompt('a');
+  assert.deepEqual([rc, err], [0, '']);
+  assert.match(out, /^결정 기록 · 트랙 cart · 이 창이 못 본 기록 1개 — .*\n- D1 · .* — 쿠폰 칸은 장바구니에 둔다\n$/);
+});
+
 test('번호로 센다: 남이 D4 를, 내가 D5 를 적으면 D4 만 보인다', () => {
   const shop = makeShop();
   shop.record(...[1, 2, 3].map((n) => `- D${n} · 2026-01-03 09:0${n} — 옛 결정 ${n}`));
